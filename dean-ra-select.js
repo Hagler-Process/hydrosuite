@@ -602,12 +602,86 @@
     return q * h * sg / (3960 * (effPct / 100));
   }
 
-  function motorHorsepower(bhp) {
-    if (!(bhp > 0)) return null;
-    for (var i = 0; i < MOTORS.length; i++) {
-      if (MOTORS[i] + 1e-9 >= bhp) return MOTORS[i];
+  // ---------------------------------------------------------------------------
+  // MOTOR SIZING RULE (Cody, 2026-12-06). Everything that decides a motor lives
+  // in this block. To change the rule, edit MOTOR_RULE or sizeMotor() only.
+  //
+  //   1. Power basis   Operating maximum: the largest bhp on the selected trim's
+  //                    own curve, from its minimum flow out to
+  //                    min(trim end flow, max(runoutBepFactor x trim BEP flow, duty flow)).
+  //                    Power at each point uses the operating SG and the
+  //                    HI 9.6.7 factors for the fluid. The printed end-of-line
+  //                    power of the neighbouring lines is not used.
+  //   2. Cold start    Viscous fluids also get bhp at rated flow with the
+  //                    start-up SG and viscosity. Cold runout never sizes the
+  //                    motor. It gets a note.
+  //   3. Service factor 1.0. The 1.15 service factor is usage margin, not sizing.
+  //   4. Step table    Smallest standard hp at or above the basis.
+  //   B >= 40 at the operating temperature gives no selection (see correctDuty).
+  // ---------------------------------------------------------------------------
+  var NEMA_STEPS_HP = [0.5, 0.75, 1, 1.5, 2, 3, 5, 7.5, 10, 15, 20, 25, 30, 40, 50, 60, 75, 100, 125, 150, 200, 250, 300, 350, 400, 450, 500];
+  var MOTOR_RULE = {
+    id: 'max-bhp-to-1.4-bep-v1',
+    status: 'Cody 2026-12-06. 1.4 is a calibration against IntelliQuip.',
+    runoutBepFactor: 1.4,
+    serviceFactor: 1.0,
+    marginPct: 0,
+    nearStepPct: 5,
+    steps: NEMA_STEPS_HP
+  };
+  // Typical 3600 rpm TEFC frames by hp, from the NEMA frame assignments as
+  // printed by Goulds Pumps (b-k.com/services/technical-resources/nema-frame-assignments).
+  // None is listed at 1 hp or at 200 hp and above. Typical only: confirm with the motor supplier.
+  var TYPICAL_FRAMES_3600 = {
+    1.5: '143T', 2: '145T', 3: '182T', 5: '184T', 7.5: '213T', 10: '215T', 15: '254T', 20: '256T',
+    25: '284TS', 30: '286TS', 40: '324TS', 50: '326TS', 60: '364TS', 75: '365TS', 100: '405TS',
+    125: '444TS', 150: '445TS'
+  };
+
+  function typicalFrame(hp, pumpRpm) {
+    if (Number(pumpRpm) !== 3500) return null;
+    return TYPICAL_FRAMES_3600[hp] || null;
+  }
+
+  function nemaStep(hp, steps) {
+    if (!(hp > 0)) return null;
+    steps = steps || MOTOR_RULE.steps;
+    for (var i = 0; i < steps.length; i++) {
+      if (steps[i] + 1e-9 >= hp) return steps[i];
     }
     return null;
+  }
+
+  /** power: { operating, startup } brake horsepower (null when unknown).
+      operating is the maximum on the trim out to the runout limit. startup is
+      bhp at rated flow on cold fluid. Returns the basis, hp required and the step. */
+  function sizeMotor(power, rule) {
+    rule = rule || MOTOR_RULE;
+    power = power || {};
+    var basis = null;
+    var basisName = null;
+    [['operating', power.operating], ['startup', power.startup]].forEach(function (c) {
+      if (!(c[1] > 0)) return;
+      if (basis == null || c[1] > basis) { basis = c[1]; basisName = c[0]; }
+    });
+    if (basis == null) return { basis_bhp: null, basis: null, required_hp: null, motor_hp: null };
+    var required = basis * rule.serviceFactor * (1 + (rule.marginPct || 0) / 100);
+    return { basis_bhp: basis, basis: basisName, required_hp: required, motor_hp: nemaStep(required, rule.steps) };
+  }
+
+  /** Reads hit.bhp_op_max and hit.bhp_cold. Sets bhp_max, motor_hp, motor_basis. */
+  function applyMotorRule(hit) {
+    var sized = sizeMotor({ operating: hit.bhp_op_max, startup: hit.bhp_cold });
+    hit.bhp_max = sized.basis_bhp;
+    hit.motor_hp = sized.motor_hp;
+    hit.motor_basis = sized.basis;
+    hit.motor_required_hp = sized.required_hp;
+    hit.motor_frame_typical = sized.motor_hp ? typicalFrame(sized.motor_hp, hit.curve && hit.curve.rpm) : null;
+    return hit;
+  }
+
+  function motorHorsepower(bhp) {
+    return nemaStep(bhp);
   }
 
   function npshrAt(curve, q) {
@@ -678,36 +752,59 @@
     return pts.length ? pts[pts.length - 1].q_gpm : null;
   }
 
-  // End power of one printed impeller, at that line's own last flow.
-  function printedEndPower(curve, imp, cq, ch, ceta, sg) {
-    var q1 = impellerEndFlow(imp);
-    if (!(q1 > 0)) return null;
-    var sm = smoothHead(imp.points, q1);
-    if (!sm || !(sm.h > 0)) return null;
-    var effWater = efficiencyAt(curve, q1, imp.diameter_in);
-    var eff = effWater == null ? null : effWater * ceta;
-    return brakeHorsepower(q1 * cq, sm.h * ch, eff, sg);
+  function bepFlowOnTrim(hit) {
+    var e = hit.curve && hit.curve.efficiency;
+    var bep = hit.curve && hit.curve.bep;
+    if (!e || !bep || !(e.qbep_gpm > 0) || !(bep.diameter_in > 0)) return null;
+    return e.qbep_gpm * hit.diameter_in / bep.diameter_in;
   }
 
-  // A printed line ends at its own last flow. An interpolated trim's end
-  // power is the diameter blend of the two printed lines' own end powers.
-  // The head curve still stops where those lines overlap.
+  /** Brake horsepower at the end of the trim's own head curve (runout). Informational,
+      and used for the cold runout note. It does not size the motor. */
   function endBrake(hit, cq, ch, ceta, sg) {
-    if (hit.kind === 'trim' && hit.lowerDiameter != null && hit.upperDiameter != null) {
-      var upper = impellerByDiameter(hit.curve, hit.upperDiameter);
-      var lower = impellerByDiameter(hit.curve, hit.lowerDiameter);
-      var pu = upper && printedEndPower(hit.curve, upper, cq, ch, ceta, sg);
-      var pl = lower && printedEndPower(hit.curve, lower, cq, ch, ceta, sg);
-      var span = hit.upperDiameter - hit.lowerDiameter;
-      if (pu != null && pl != null && span > 0) {
-        var t = (hit.diameter_in - hit.lowerDiameter) / span;
-        return pl + (pu - pl) * t;
-      }
-    }
     var hEnd = headOnTrim(hit, hit.qMax);
     var effWater = efficiencyAt(hit.curve, hit.qMax, hit.diameter_in);
     var eff = effWater == null ? null : effWater * ceta;
     return hEnd == null ? null : brakeHorsepower(hit.qMax * cq, hEnd * ch, eff, sg);
+  }
+
+  /** The largest bhp on the selected trim's own curve, from its minimum flow to the
+      runout limit. Flows here are water-curve flows. cq, ch, ceta are the HI factors
+      (1 for a fluid that needs none). Returns { bhp, q } with q the viscous flow. */
+  var POWER_SAMPLES = 200;
+  function maxBrake(hit, qDuty, cq, ch, ceta, sg) {
+    var qb = bepFlowOnTrim(hit);
+    var lo = hit.qMin;
+    var hi = hit.qMax;
+    if (qb != null) hi = Math.min(hi, Math.max(MOTOR_RULE.runoutBepFactor * qb, qDuty));
+    if (!(hi > lo)) { lo = Math.min(lo, hi); }
+    var best = null;
+    function point(q) {
+      var h = headOnTrim(hit, q);
+      var effWater = efficiencyAt(hit.curve, q, hit.diameter_in);
+      if (!(h > 0) || effWater == null) return;
+      var p = brakeHorsepower(q * cq, h * ch, effWater * ceta, sg);
+      if (p != null && (best == null || p > best.bhp)) best = { bhp: p, q: q * cq };
+    }
+    for (var i = 0; i <= POWER_SAMPLES; i++) point(lo + (hi - lo) * i / POWER_SAMPLES);
+    if (qDuty >= lo && qDuty <= hi) point(qDuty);
+    point(hi);
+    return best;
+  }
+
+  /** Sets hit.bhp (rated flow), bhp_op_max (+ _q) and bhp_end for the operating fluid. */
+  function setHotPower(hit, q, sg, cq, ch, ceta) {
+    var effWater = efficiencyAt(hit.curve, q, hit.diameter_in);
+    var eff = effWater == null ? null : effWater * ceta;
+    var power = brakeHorsepower(q * cq, hit.head_ft * ch, eff, sg);
+    var top = maxBrake(hit, q, cq, ch, ceta, sg);
+    var opMax = top ? top.bhp : null;
+    var opQ = top ? top.q : null;
+    if (power != null && (opMax == null || power > opMax)) { opMax = power; opQ = q * cq; }
+    hit.bhp = power;
+    hit.bhp_op_max = opMax;
+    hit.bhp_op_max_q = opQ;
+    hit.bhp_end = endBrake(hit, cq, ch, ceta, sg);
   }
 
   function decorateHit(hit, q, sg, corr) {
@@ -722,20 +819,15 @@
     var pct = pctBep(hit.curve, q, hit.diameter_in);
     var effWater = efficiencyAt(hit.curve, q, hit.diameter_in);
     var eff = effWater == null ? null : effWater * ceta;
-    var power = brakeHorsepower(q * cq, hit.head_ft * ch, eff, sg);
-    var powerEnd = endBrake(hit, cq, ch, ceta, sg);
-    var powerMax = power;
-    if (powerEnd != null && (powerMax == null || powerEnd > powerMax)) powerMax = powerEnd;
     hit.pct_bep = pct;
     hit.bep_zone = bepZone(pct);
     hit.efficiency_pct = eff;
     hit.cq = cq;
     hit.ch = ch;
     hit.ceta = ceta;
-    hit.bhp = power;
-    hit.bhp_end = powerEnd;
-    hit.bhp_max = powerMax;
-    hit.motor_hp = motorHorsepower(powerMax);
+    hit.bhp_cold = null;
+    setHotPower(hit, q, sg, cq, ch, ceta);
+    applyMotorRule(hit);
     hit.npshr_ft = npshrAt(hit.curve, q);
     hit.head_end_ft = headOnTrim(hit, hit.qMax);
     hit.notes = [];
@@ -1052,6 +1144,7 @@
       range: hi.range,
       bhp: brakeHorsepower(hi.qWater * cq, head * ch, eff, sg),
       end: endBrake(hit, cq, ch, ceta, sg),
+      endQ: hit.qMax * cq,
       B: hi.B
     };
   }
@@ -1068,16 +1161,8 @@
     var hi = hiPreliminary(qBep, hBep, nu);
     if (hi.range !== 'ok' || !(hi.Ceta > 0) || !(hit.ceta > 0) || hi.Ceta >= hit.ceta - 1e-9) return false;
     var before = hit.motor_hp;
-    var effWater = efficiencyAt(hit.curve, qWater, hit.diameter_in);
-    var eff = effWater == null ? null : effWater * hi.Ceta;
-    var power = brakeHorsepower(qWater * hi.CQ, hit.head_ft * hi.CH, eff, sg);
-    var powerEnd = endBrake(hit, hi.CQ, hi.CH, hi.Ceta, sg);
-    if (power != null) hit.bhp = power;
-    if (powerEnd != null) hit.bhp_end = powerEnd;
-    var powerMax = hit.bhp;
-    if (hit.bhp_end != null && (powerMax == null || hit.bhp_end > powerMax)) powerMax = hit.bhp_end;
-    hit.bhp_max = powerMax;
-    hit.motor_hp = motorHorsepower(powerMax);
+    setHotPower(hit, qWater, sg, hi.CQ, hi.CH, hi.Ceta);
+    applyMotorRule(hit);
     hit.cq = hi.CQ;
     hit.ch = hi.CH;
     hit.ceta = hi.Ceta;
@@ -1099,26 +1184,31 @@
       if (coldProps && coldProps.nu > 0 && coldProps.sg > 0) {
         var cold = coldPower(hit, qVis, hVis, coldProps.nu, coldProps.sg);
         hit.startup_f = start.f;
+        // The cold-start line shows only when start-up is a different condition from operating.
+        var showCold = Math.abs(start.f - operating) > COLD_SHOW_DELTA_F;
         if (cold.range === 'high') {
-          hit.notes.push('Cold start at ' + degF(start.f) +
-            ' is outside the Hydraulic Institute correction (B = ' + formatB(cold.B) +
-            '). Warm the fluid, bypass, or use a VFD.');
-        } else {
-          if (cold.bhp != null && (hit.bhp_max == null || cold.bhp > hit.bhp_max)) {
-            hit.bhp_max = cold.bhp;
-            hit.motor_hp = motorHorsepower(hit.bhp_max);
+          if (showCold) {
+            hit.notes.push('Cold start at ' + degF(start.f) + ' is outside the HI 9.6.7 correction (B = ' +
+              formatB(cold.B) + '). Warm the fluid before starting; no motor is claimed for it.');
           }
+        } else {
           hit.bhp_cold = cold.bhp;
           hit.bhp_cold_end = cold.end;
-          if (cold.end != null && hit.motor_hp != null && cold.end > hit.motor_hp + 1e-6) {
-            hit.notes.push('Cold start at ' + degF(start.f) +
-              ' needs more power than this motor at the end of the curve. Warm the fluid, bypass, or use a VFD.');
+          applyMotorRule(hit);
+          if (showCold) {
+            hit.cold_start_line = coldStartText(hit, coldProps, cold);
+            // Cold runout never sizes the motor. It gets a note.
+            if (cold.end != null && hit.motor_hp != null && cold.end > hit.motor_hp + 1e-6) {
+              hit.notes.push(coldRunoutText(hit, id, qVis, hVis, start.f, operating, cold));
+            }
           }
         }
       }
     }
-    if (hit.motor_hp && hit.bhp_max >= hit.motor_hp * 0.98 - 1e-9) {
-      hit.notes.push('Power is within 2% of the ' + formatDutyNum(hit.motor_hp) + ' hp step.');
+    hit.motor_set_by = motorSetByText(hit);
+    if (hit.motor_hp && hit.bhp_max >= hit.motor_hp * (1 - MOTOR_RULE.nearStepPct / 100) - 1e-9) {
+      hit.notes.push('Max power ' + f1(hit.bhp_max) + ' bhp is within ' + MOTOR_RULE.nearStepPct + '% of the ' +
+        formatDutyNum(hit.motor_hp) + ' hp step. Confirm with IntelliQuip.');
     }
     var npsha = availableNpsha(duty, id, operating, sg);
     if (npsha != null && hit.npshr_ft > 0) {
@@ -1178,6 +1268,11 @@
       finishHit(hit, duty, correction, q, h, qUse);
       found.push(hit);
     });
+    if (rpm != null && !speeds(catalog, service, frame).some(function (sp) { return sp.rpm === rpm; })) {
+      return blockedResult('No ' + formatDutyNum(rpm) + ' rpm curve is published' +
+        (frame ? ' for ' + frame : '') + '. Speeds with curves: ' +
+        speeds(catalog, service, frame).map(function (sp) { return sp.rpm; }).join(', ') + ' rpm.', correction);
+    }
     if (!found.length && omitted.length) return blockedResult(uniqueText(omitted).join(' '), correction);
     found.sort(function (a, b) { return compareSelections(a, b); });
     var warnings = [];
@@ -1217,7 +1312,6 @@
   var SHARED_CURVE_NOTE = 'RA and RWA share the same head-capacity curve.';
   var VISCOSITY_NOTE = 'Dean sheets are drawn to 70 SSU. Above that, the Hydraulic Institute correction applies and the result is not a sheet reading.';
   var NPSH_MARGIN_NOTE = 'For a hot liquid near its vapor pressure, keep NPSH available at least 3 to 5 ft above NPSHr, or about 1.1 to 1.3 times NPSHr, whichever is larger.';
-  var MOTORS = [0.5, 0.75, 1, 1.5, 2, 3, 5, 7.5, 10, 15, 20, 25, 30, 40, 50, 60, 75, 100, 125, 150, 200, 250, 300, 350, 400, 450, 500];
 
   function normalizeSize(s) {
     return String(s || '').toLowerCase().replace(/\s+/g, '').replace(/×/g, 'x');
@@ -1363,6 +1457,52 @@
     var r = Math.round(Number(n) * 10) / 10;
     if (Math.abs(r - Math.round(r)) < 1e-9) return String(Math.round(r));
     return r.toFixed(1);
+  }
+
+  // Display copy for the motor and the cold start (Cody's wording). Edit the text here.
+  var COLD_SHOW_DELTA_F = 5;
+
+  function f1(n) {
+    return (Math.round(Number(n) * 10) / 10).toFixed(1);
+  }
+
+  /** "Set by: ..." line under the motor. */
+  function motorSetByText(hit) {
+    if (!hit || !(hit.motor_hp > 0)) return '';
+    if (hit.motor_basis === 'startup' && hit.bhp_cold > 0) {
+      return 'Set by: cold start (' + f1(hit.bhp_cold) + ' bhp at rated flow). Operating: ' +
+        f1(hit.bhp) + ' bhp rated, ' + f1(hit.bhp_op_max) + ' bhp max.';
+    }
+    if (!(hit.bhp_op_max > 0)) return '';
+    return 'Set by: operating (' + f1(hit.bhp_op_max) + ' bhp max at ' + Math.round(hit.bhp_op_max_q) + ' gpm).';
+  }
+
+  /** Cold-start row. Shown only when the start-up temperature differs from operating. */
+  function coldStartText(hit, props, cold) {
+    var text = 'Cold start at ' + degF(hit.startup_f) + ': ' + f1(cold.bhp) + ' bhp at rated flow (SG ' +
+      props.sg.toFixed(3) + ', ' + f1(props.nu) + ' cSt).';
+    if (cold.end != null) text += ' Runout would draw ' + f1(cold.end) + ' bhp.';
+    return text;
+  }
+
+  /** Lowest whole °F, from start-up up to operating, where cold bhp at runout is inside the motor. */
+  function coldRunoutFloorF(hit, id, qVis, hVis, startF, operatingF) {
+    for (var t = Math.ceil(startF); t <= operatingF; t++) {
+      var props = propertiesAt(id, t);
+      if (!props || !(props.nu > 0) || !(props.sg > 0)) continue;
+      var c = coldPower(hit, qVis, hVis, props.nu, props.sg);
+      if (c.range === 'high' || c.end == null) continue;
+      if (c.end <= hit.motor_hp + 1e-6) return t;
+    }
+    return null;
+  }
+
+  function coldRunoutText(hit, id, qVis, hVis, startF, operatingF, cold) {
+    var floor = coldRunoutFloorF(hit, id, qVis, hVis, startF, operatingF);
+    return 'Cold start at ' + degF(startF) + ': at rated flow the pump draws ' + f1(cold.bhp) + ' bhp, inside this ' +
+      formatDutyNum(hit.motor_hp) + ' hp motor. If the flow runs out to ' + Math.round(cold.endQ) + ' gpm it would draw ' +
+      f1(cold.end) + ' bhp, above the motor. Keep the discharge throttled or warm the oil on bypass ' +
+      (floor != null ? 'until it is above ' + degF(floor) : 'first') + ', or use a VFD. The motor is not sized for cold runout.';
   }
 
   function degF(n) {
@@ -2058,7 +2198,8 @@
       baseplate: base ? base.label : null,
       coupling: coup ? coup.label : (product && product.coupling_included ? 'Included with pump' : null),
       lines: lines,
-      total: total
+      total: total,
+      as_of: table && table.taken ? String(table.taken) : null
     };
   }
 
@@ -2075,6 +2216,22 @@
     if (svc === 'ra' && !seen.RA3246) out.push('RA3246');
     out.sort();
     return out;
+  }
+
+  /** Speeds that have a printed curve for this service (and model, when given).
+      Returns [{ rpm, sizes: [size, ...] }] fastest first. A speed with no curve is never listed. */
+  function speeds(catalog, service, frame) {
+    var svc = normalizeService(service);
+    var by = {};
+    (catalog && catalog.curves || []).forEach(function (curve) {
+      var view = presentCurve(curve, svc);
+      if (!view || !(Number(view.rpm) > 0)) return;
+      if (frame && view.frame !== frame) return;
+      var key = String(Number(view.rpm));
+      if (!by[key]) by[key] = { rpm: Number(view.rpm), sizes: [] };
+      if (by[key].sizes.indexOf(view.size) < 0) by[key].sizes.push(view.size);
+    });
+    return Object.keys(by).map(function (k) { return by[k]; }).sort(function (a, b) { return b.rpm - a.rpm; });
   }
 
   var POWER_FRAMES = { RA2096: true, RA3146: true, RA3186: true };
@@ -2154,9 +2311,15 @@
     bepZone: bepZone,
     brakeHorsepower: brakeHorsepower,
     motorHorsepower: motorHorsepower,
+    MOTOR_RULE: MOTOR_RULE,
+    NEMA_STEPS_HP: NEMA_STEPS_HP,
+    sizeMotor: sizeMotor,
+    typicalFrame: typicalFrame,
+    TYPICAL_FRAMES_3600: TYPICAL_FRAMES_3600,
     npshrAt: npshrAt,
     headAt: headAt,
     select: select,
+    speeds: speeds,
     fluidClass: fluidClass,
     fluidNote: fluidNote,
     fluids: FLUIDS,

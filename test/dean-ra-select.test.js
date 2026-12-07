@@ -34,7 +34,9 @@ function findSize(result, size) {
   assert.ok(hit.bhp > 0);
   assert.ok(hit.motor_hp >= hit.bhp);
   assert.ok(hit.bhp_end > 0);
-  assert.ok(hit.motor_hp + 1e-9 >= hit.bhp_end);
+  // The motor covers the maximum on the trim out to the runout limit, not the end of the curve.
+  assert.ok(hit.motor_hp + 1e-9 >= hit.bhp_max);
+  assert.ok(hit.bhp_max + 1e-9 >= hit.bhp);
 }
 
 // A duty above every line is not covered.
@@ -210,8 +212,9 @@ function findSize(result, size) {
     assert.strictEqual(DeanRA.fluids[m[1]].visc, Number(mu[1]));
   }
   assert.ok(html.indexOf('3500 rpm') > 0);
-  assert.ok(html.indexOf('1750 rpm') > 0);
-  assert.ok(html.indexOf('1150 rpm') > 0);
+  // The speed menu is built from the catalog, so 1150 is not hard-coded in the page.
+  assert.ok(html.indexOf('1150 rpm') < 0);
+  assert.ok(html.indexOf('DeanRA.speeds(') > 0);
   assert.ok(html.indexOf('70 SSU') > 0);
   assert.ok(html.indexOf('id="sel-model"') > 0);
   assert.ok(html.indexOf('All models') > 0);
@@ -367,19 +370,19 @@ function findSize(result, size) {
   assert.strictEqual(trimmed.frame, '326T');
   const duty = pick(100, 240);
   const shown = DeanRA.packageQuote(prices, duty.pick.curve, duty.pick.diameter_in, duty.pick.motor_hp, 3500);
-  assert.strictEqual(shown.frame, '256T');
+  assert.strictEqual(shown.frame, '254T');
   assert.ok(/Formed Steel/.test(shown.baseplate));
   assert.strictEqual(shown.coupling, 'Included with pump');
   var shownCoupling = shown.lines.find(function (line) { return line.name === 'Coupling'; });
   assert.strictEqual(shownCoupling.included, true);
   assert.strictEqual(shownCoupling.amount, 0);
-  assert.strictEqual(shown.total, 8174 + 155 + 2863 + 1093);
+  assert.strictEqual(shown.total, 8174 + 155 + 2382 + 1093);
   const only = DeanRA.select(catalog, { q_gpm: 100, h_ft: 240, fluid: 'water', rpm: 3500, frame: 'RA3146' });
   const priced = DeanRA.packageQuote(prices, only.pick.curve, only.pick.diameter_in, only.pick.motor_hp, 3500);
-  assert.strictEqual(priced.frame, '256T');
-  assert.ok(/Economy Steel 256T/.test(priced.baseplate));
-  assert.ok(/256T/.test(priced.coupling));
-  assert.strictEqual(priced.total, 10630 + 155 + 2863 + 1513 + 501);
+  assert.strictEqual(priced.frame, '254T');
+  assert.ok(/Economy Steel 254T/.test(priced.baseplate));
+  assert.ok(/254T/.test(priced.coupling));
+  assert.strictEqual(priced.total, 10630 + 155 + 2382 + 1513 + 501);
   [duty.selections, only.selections].forEach(function (list) {
     assert.ok(list.length > 1);
     const seen = {};
@@ -673,4 +676,121 @@ function findSize(result, size) {
   assert.ok(page.indexOf('id="sel-psig"') > 0);
 }
 
+
+// Speeds offered are only the speeds that have a printed curve.
+{
+  const ra = DeanRA.speeds(catalog, 'ra');
+  assert.deepStrictEqual(ra.map(function (x) { return x.rpm; }), [3500, 1750, 1150]);
+  const s1150 = ra.find(function (x) { return x.rpm === 1150; });
+  assert.deepStrictEqual(s1150.sizes, ['4 x 6 x 10 #2']);
+  const rwa = DeanRA.speeds(catalog, 'rwa');
+  assert.ok(rwa.some(function (x) { return x.rpm === 1150; }));
+  // A model with no 1150 curve is never offered 1150, and the engine refuses it instead of returning nothing quietly.
+  const frames = DeanRA.frames(catalog, 'ra').filter(function (f) { return f !== 'RA3246'; });
+  let withOnly1150 = 0;
+  frames.forEach(function (f) {
+    const sp = DeanRA.speeds(catalog, 'ra', f).map(function (x) { return x.rpm; });
+    if (sp.indexOf(1150) >= 0) withOnly1150 += 1;
+    else {
+      const r = DeanRA.select(catalog, { q_gpm: 500, h_ft: 40, fluid: 'water', rpm: 1150, frame: f });
+      assert.strictEqual(r.covered, false);
+      assert.strictEqual(r.blocked, true);
+      assert.ok(r.message.indexOf('No 1150 rpm curve') === 0);
+    }
+  });
+  assert.strictEqual(withOnly1150, 1);
+  // Every result is built from a curve at the asked speed.
+  [3500, 1750, 1150].forEach(function (rpm) {
+    const r = DeanRA.select(catalog, { q_gpm: 500, h_ft: 40, fluid: 'water', rpm: rpm });
+    r.selections.forEach(function (h) { assert.strictEqual(h.curve.rpm, rpm); });
+  });
+}
+
+// One motor rule (Cody's). Max bhp on the trim to 1.4 x BEP flow, SF 1.0, smallest step.
+{
+  assert.strictEqual(DeanRA.motorHorsepower(21.0), 25);
+  assert.strictEqual(DeanRA.motorHorsepower(20), 20);
+  assert.strictEqual(DeanRA.motorHorsepower(0), null);
+  const sized = DeanRA.sizeMotor({ operating: 14, startup: 22 });
+  assert.strictEqual(sized.basis, 'startup');
+  assert.strictEqual(sized.motor_hp, 25);
+  assert.strictEqual(DeanRA.sizeMotor({ operating: 14, startup: null }).basis, 'operating');
+  assert.strictEqual(DeanRA.MOTOR_RULE.serviceFactor, 1);
+  assert.strictEqual(DeanRA.MOTOR_RULE.runoutBepFactor, 1.4);
+  assert.strictEqual(DeanRA.typicalFrame(15, 3500), '254T');
+  assert.strictEqual(DeanRA.typicalFrame(1, 3500), null);
+  assert.strictEqual(DeanRA.typicalFrame(200, 3500), null);
+  assert.strictEqual(DeanRA.typicalFrame(30, 1750), null);
+
+  // Water: max power is on the trim, not past it. 2x3x8.5 at 200 gpm / 150 ft is 20 hp, as IntelliQuip.
+  const w = DeanRA.select(catalog, { q_gpm: 200, h_ft: 150, fluid: 'water', temp: 68, unit: 'F', rpm: 3500, service: 'ra' });
+  const w23 = w.selections.find(function (h) { return h.curve.size.replace(/\s+/g, '') === '2x3x8.5'; });
+  assert.strictEqual(w23.motor_hp, 20);
+  assert.ok(w23.bhp_max >= w23.bhp && w23.bhp_max <= w23.motor_hp);
+  assert.ok(/^Set by: operating \(\d+\.\d bhp max at \d+ gpm\)\.$/.test(w23.motor_set_by), w23.motor_set_by);
+  assert.strictEqual(w23.cold_start_line, undefined);
+  // 3x4x8.5 at 400 / 150 stays at 25 hp (curve data), and says to confirm.
+  const w34 = DeanRA.select(catalog, { q_gpm: 400, h_ft: 150, fluid: 'water', temp: 68, unit: 'F', rpm: 3500, service: 'ra' })
+    .selections.find(function (h) { return h.curve.size.replace(/\s+/g, '') === '3x4x8.5'; });
+  assert.strictEqual(w34.motor_hp, 25);
+  assert.ok(w34.notes.join(' ').indexOf('is within 5% of the 25 hp step. Confirm with IntelliQuip.') > 0);
+
+  // Hot oil with a cold start: Therminol 55 at 550 F, start-up 70 F.
+  const t55 = DeanRA.select(catalog, { q_gpm: 100, h_ft: 240, fluid: 'therminol55', temp: 550, unit: 'F', rpm: 3500, service: 'ra', frame: 'RA3146', t_start: 70 });
+  const hot = t55.selections.find(function (h) { return h.curve.size.replace(/\s+/g, '') === '1.5x3x8.5'; });
+  assert.strictEqual(hot.diameter_in, 8.125);
+  assert.strictEqual(hot.motor_hp, 15);
+  assert.strictEqual(hot.motor_basis, 'startup');
+  assert.ok(hot.bhp_cold > hot.bhp && hot.bhp_cold <= 15);
+  assert.ok(hot.motor_set_by.indexOf('Set by: cold start (') === 0 && hot.motor_set_by.indexOf('Operating:') > 0);
+  assert.ok(/^Cold start at 70 °F: \d+\.\d bhp at rated flow \(SG 0\.\d{3}, \d+\.\d cSt\)\. Runout would draw \d+\.\d bhp\.$/.test(hot.cold_start_line), hot.cold_start_line);
+  const runout = hot.notes.filter(function (n) { return n.indexOf('If the flow runs out to') > 0; });
+  assert.strictEqual(runout.length, 1);
+  assert.ok(runout[0].indexOf('The motor is not sized for cold runout.') > 0);
+  assert.ok(hot.bhp_cold_end > hot.motor_hp);
+}
+
+// Cold start is only shown when start-up differs from operating, and a cold runout never upsizes the motor.
+{
+  const base = { q_gpm: 100, h_ft: 240, fluid: 'therminol55', unit: 'F', rpm: 3500, service: 'ra', frame: 'RA3146' };
+  const same = DeanRA.select(catalog, Object.assign({}, base, { temp: 70, t_start: 70 })).pick;
+  assert.strictEqual(same.cold_start_line, undefined);
+  const water = DeanRA.select(catalog, { q_gpm: 200, h_ft: 150, fluid: 'water', temp: 68, unit: 'F', rpm: 3500, service: 'ra' }).pick;
+  assert.strictEqual(water.cold_start_line, undefined);
+  assert.strictEqual(water.notes.join(' ').indexOf('Cold start'), -1);
+}
+
+// The price file carries its snapshot date, and quotes pass it on.
+{
+  const prices = JSON.parse(require('fs').readFileSync(require('path').join(__dirname, '..', 'data', 'dean-ra-prices.json'), 'utf8'));
+  const r = DeanRA.select(catalog, { q_gpm: 200, h_ft: 150, fluid: 'water', rpm: 3500, service: 'ra' });
+  const q = DeanRA.packageQuote(prices, r.pick.curve, r.pick.diameter_in, r.pick.motor_hp, 3500);
+  assert.strictEqual(q.as_of, prices.taken);
+}
+
 console.log('dean-ra-select tests passed');
+
+// Fluids that gained a published temperature table. Each is refused outside its table and never extrapolated.
+{
+  function run(fluid, temp, unit) {
+    return DeanRA.select(catalog, { q_gpm: 100, h_ft: 120, fluid: fluid, temp: temp, unit: unit, rpm: 3500, service: 'ra' });
+  }
+  const sea20 = run('seawater', 20, 'C');
+  assert.ok(Math.abs(sea20.correction.sg - 1.0249) < 1e-4);
+  assert.ok(Math.abs(sea20.correction.visc - 1.077) < 2e-3);
+  assert.strictEqual(run('seawater', 90, 'C').blocked, true);
+  assert.strictEqual(run('methanol', 100, 'F').blocked, false);
+  assert.strictEqual(run('methanol', 150, 'F').blocked, true);
+  assert.strictEqual(run('naoh', 150, 'F').blocked, false);
+  assert.strictEqual(run('naoh', 60, 'F').blocked, true);
+  assert.strictEqual(run('condensate', 60, 'C').blocked, false);
+  assert.strictEqual(run('condensate', 100, 'C').blocked, true);
+  // Fluids with no published second temperature still refuse any other temperature.
+  ['ethanol', 'hcl', 'sulfuric', 'sulfuric10', 'jetA', 'gasoline', 'diesel', 'crude', 'crudemed', 'fo6', 'isovg32', 'isovg68', 'ammonia']
+    .forEach(function (id) {
+      const rec = DeanRA.fluids[id];
+      const other = rec.unit === 'C' ? rec.temp + 25 : rec.temp + 40;
+      assert.strictEqual(run(id, other, rec.unit).blocked, true, id);
+    });
+  console.log('fluid table tests passed');
+}
