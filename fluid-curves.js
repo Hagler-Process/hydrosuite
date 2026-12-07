@@ -423,5 +423,80 @@
         [392, 0.78, 2.3077],
       ]
     },
+    condensate: {
+      name: "Steam Condensate",
+      source: "Pure water, saturated liquid. IAPWS R7-97(2012) density and IAPWS R12-08 viscosity, the same water tables used for Water in this tool. 50 to 194 F, below boiling at atmospheric pressure.",
+      points: [
+        [50, 0.9997, 1.3065],
+        [68, 0.9982, 1.0034],
+        [86, 0.9955, 0.8079],
+        [104, 0.9921, 0.6613],
+        [122, 0.988, 0.5545],
+        [140, 0.9832, 0.474],
+        [158, 0.9777, 0.4136],
+        [176, 0.9718, 0.3643],
+        [194, 0.9652, 0.3268],
+      ]
+    },
+    seawater: {
+      name: "Seawater",
+      source: "Standard seawater, salinity 35 g/kg, 1 atm. Nayar, Sharqawy, Banchik and Lienhard, Thermophysical properties of seawater, MIT Seawater Property Tables v3.1.3 (web.mit.edu/seawater), density and dynamic viscosity tables, 0 to 80 C.",
+      points: [
+        [32, 1.028, 1.8541],
+        [50, 1.027, 1.3603],
+        [68, 1.0249, 1.0508],
+        [77, 1.0236, 0.9369],
+        [86, 1.022, 0.8425],
+        [104, 1.0183, 0.6943],
+        [122, 1.014, 0.5858],
+        [140, 1.009, 0.5035],
+        [158, 1.0035, 0.4395],
+        [176, 0.9975, 0.389],
+      ]
+    },
+    methanol: {
+      name: "Methanol",
+      source: "NIST Chemistry WebBook, Thermophysical Properties of Fluid Systems, methanol (C67561), saturated liquid, 0 to 60 C (below the atmospheric boiling point). Values as returned by the NIST WebBook fluid-property tool.",
+      points: [
+        [32, 0.8096, 0.9949],
+        [50, 0.8003, 0.8533],
+        [68, 0.7909, 0.7396],
+        [86, 0.7815, 0.6474],
+        [104, 0.7721, 0.5718],
+        [122, 0.7625, 0.5091],
+        [140, 0.7528, 0.4566],
+      ]
+    },
+    naoh: {
+      name: "NaOH 10%",
+      source: "Sodium hydroxide 10% by mass. Westlake Vinnolit caustic soda solution data sheet (NaOH 50), dynamic viscosity table, and density table (International Critical Tables, vol. III, p. 79; also Dow Caustic Soda Solution Handbook table 4), 20 to 100 C.",
+      points: [
+        [68, 1.109, 1.5329],
+        [86, 1.104, 1.3134],
+        [104, 1.1, 1.0909],
+        [122, 1.094, 0.8684],
+        [140, 1.089, 0.7163],
+        [158, 1.083, 0.6094],
+        [176, 1.077, 0.5107],
+        [194, 1.071, 0.4388],
+        [212, 1.064, 0.3759],
+      ]
+    },
+    ammonia: {
+      name: "Liquid Ammonia",
+      source: "NIST Chemistry WebBook, Thermophysical Properties of Fluid Systems, ammonia (C7664417), saturated liquid, -33 to 50 C. Values as returned by the NIST WebBook fluid-property tool. Above -33 C the liquid is under its own vapor pressure (about 124 psia at 68 F).",
+      points: [
+        [-27.4, 0.6812, 0.3677],
+        [-22, 0.6775, 0.354],
+        [-4, 0.665, 0.3149],
+        [14, 0.652, 0.2836],
+        [32, 0.6386, 0.2581],
+        [50, 0.6248, 0.237],
+        [68, 0.6104, 0.2191],
+        [86, 0.5954, 0.2036],
+        [104, 0.5796, 0.1901],
+        [122, 0.563, 0.1779],
+      ]
+    },
   };
 });

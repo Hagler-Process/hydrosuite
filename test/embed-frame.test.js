@@ -19,7 +19,7 @@ assert.ok(embed.indexOf("minHeight = '640px'") > 0);
 assert.ok(embed.indexOf('width: 100%') > 0);
 assert.ok(embed.indexOf('height="860"') < 0);
 assert.ok(embed.indexOf('height: 900px') < 0);
-assert.ok(embed.indexOf("var SOURCE = 'https://baustin676.github.io';") > 0);
+assert.ok(embed.indexOf("var SOURCE = 'https://hagler-process.github.io';") > 0);
 assert.ok(embed.indexOf("ev.origin !== SOURCE") > 0);
 assert.ok(embed.indexOf('hydrosuite:height') > 0);
 assert.ok(embed.indexOf('hydrosuite:scroll-to-results') > 0);

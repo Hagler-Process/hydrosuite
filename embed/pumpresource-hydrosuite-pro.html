@@ -16,7 +16,7 @@ function openFullscreen() {
   if (el.requestFullscreen) { el.requestFullscreen(); }
   else if (el.webkitRequestFullscreen) { el.webkitRequestFullscreen(); }
   else if (el.mozRequestFullScreen) { el.mozRequestFullScreen(); }
-  else { window.open('https://baustin676.github.io/hydrosuite/', '_blank'); }
+  else { window.open('https://hagler-process.github.io/hydrosuite/', '_blank'); }
 }
 (function () {
   var wrap = document.getElementById('hydrosuite-wrap');
@@ -45,7 +45,7 @@ function openFullscreen() {
   }
   if (wrap.getAttribute('data-hs-ready')) return;
   wrap.setAttribute('data-hs-ready', '1');
-  var SOURCE = 'https://baustin676.github.io';
+  var SOURCE = 'https://hagler-process.github.io';
   var lastHeight = 0;
   var told = false;
   function fullscreenElement() {
@@ -147,6 +147,6 @@ function openFullscreen() {
   }
   document.addEventListener('fullscreenchange', onFullscreenChange);
   document.addEventListener('webkitfullscreenchange', onFullscreenChange);
-  if (!frame.getAttribute('src')) frame.src = 'https://baustin676.github.io/hydrosuite/';
+  if (!frame.getAttribute('src')) frame.src = 'https://hagler-process.github.io/hydrosuite/';
 })();
 </script>
