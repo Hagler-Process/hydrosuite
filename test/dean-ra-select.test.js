@@ -786,11 +786,30 @@ console.log('dean-ra-select tests passed');
   assert.strictEqual(run('condensate', 60, 'C').blocked, false);
   assert.strictEqual(run('condensate', 100, 'C').blocked, true);
   // Fluids with no published second temperature still refuse any other temperature.
-  ['ethanol', 'hcl', 'sulfuric', 'sulfuric10', 'jetA', 'gasoline', 'diesel', 'crude', 'crudemed', 'fo6', 'isovg32', 'isovg68', 'ammonia']
+  ['ethanol', 'hcl', 'sulfuric', 'sulfuric10', 'jetA', 'gasoline', 'diesel', 'crude', 'crudemed', 'fo6', 'isovg32', 'isovg68']
     .forEach(function (id) {
       const rec = DeanRA.fluids[id];
       const other = rec.unit === 'C' ? rec.temp + 25 : rec.temp + 40;
       assert.strictEqual(run(id, other, rec.unit).blocked, true, id);
     });
+  // Liquid Ammonia: NIST saturated liquid, -33 to 50 C, and NIST vapor pressure for the boiling check.
+  const nh3 = DeanRA.fluids.ammonia;
+  assert.strictEqual(nh3.sg, 0.681);
+  assert.strictEqual(nh3.visc, 0.251);
+  assert.strictEqual(DeanRA.fluidCurves.ammonia.points[0][0], -27.4);
+  const open = run('ammonia', 20, 'C');
+  assert.strictEqual(open.blocked, true);
+  assert.ok(open.message.indexOf('boils near') > 0);
+  const pressed = DeanRA.select(catalog, { q_gpm: 200, h_ft: 150, fluid: 'ammonia', temp: 20, unit: 'C', psig: 150, rpm: 3500, service: 'ra' });
+  assert.strictEqual(pressed.blocked, false);
+  assert.ok(Math.abs(pressed.correction.sg - 0.6104) < 1e-4);
+  assert.ok(Math.abs(pressed.correction.visc - 0.1337) < 1e-3);
+  assert.ok(pressed.selections.length > 0);
+  const tooWarm = DeanRA.select(catalog, { q_gpm: 200, h_ft: 150, fluid: 'ammonia', temp: 60, unit: 'C', psig: 400, rpm: 3500, service: 'ra' });
+  assert.strictEqual(tooWarm.blocked, true);
+  assert.ok(tooWarm.message.indexOf('No property data') === 0);
+  // Labels match the stored values (checked against the page above); NaOH now carries the table value at 68 F.
+  assert.strictEqual(DeanRA.fluids.naoh.sg, 1.109);
+  assert.strictEqual(DeanRA.fluids.naoh.visc, 1.70);
   console.log('fluid table tests passed');
 }

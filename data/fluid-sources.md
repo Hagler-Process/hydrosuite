@@ -22,16 +22,30 @@ Check against the value that was already stored at the listed temperature:
 | Methanol, 20 C | SG 0.791, 0.59 cP | SG 0.7909, 0.585 cP |
 | NaOH 10%, 20 C | SG 1.11, 1.5 cP | SG 1.109, 1.70 cP (13% higher) |
 
-At the listed temperature the page now uses the table value, so results shift slightly (largest: NaOH viscosity). The dropdown label for each fluid in `index.html` still prints the old stored number. Say the word and I will sync the labels and `FLUIDS` to the table.
+At the listed temperature the page now uses the table value, so results shift slightly (largest: NaOH viscosity). The dropdown labels for Steam Condensate, Seawater and Methanol still print the old stored numbers (they differ from the table by under 1%). NaOH was synced, see below.
 
-## Source found, but it disagrees with the stored value (1), not applied
+## Liquid Ammonia (corrected Dec 6, approved by Blake)
 
-| Fluid | Stored (-33 C) | NIST WebBook ammonia (C7664417), saturated liquid, 240 K (-33.15 C) |
-|---|---|---|
-| Liquid Ammonia | SG 0.610, 0.16 cP | SG 0.6814, 0.251 cP |
+The stored point was SG 0.610 and 0.16 cP at -33 C. NIST gives SG 0.681 and 0.251 cP at -33 C. The old SG matches NIST's 20 C value (0.610), so the old point looks like room-temperature data with the wrong temperature on it.
 
-NIST saturated liquid: 240 K 681.43 kg/m3, 251.04 uPa s; 250 K 668.97, 218.25; 260 K 656.14, 192.06; 270 K 642.90, 170.75; 280 K 629.20, 153.03; 290 K 614.99, 138.01; 300 K 600.17, 125.00; 310 K 584.66, 113.52; 320 K 568.33, 103.20; 330 K 551.01, 93.773.
-The stored number looks wrong (11% on density, 36% on viscosity). Adding the table would change the existing result, so this needs a decision first.
+Now: a table from -33 to 50 C (-27.4 to 122 F), from the NIST Chemistry WebBook, ammonia (C7664417), saturated liquid. https://webbook.nist.gov/cgi/fluid.cgi?ID=C7664417 (Type=SatP, 240.15 K, then 243.15 to 323.15 K in 10 K steps).
+
+| T (K) | T (F) | Density (kg/m3) | Viscosity (uPa s) | Sat. pressure (MPa) |
+|---|---|---|---|---|
+| 240.15 | -27.4 | 681.246 | 250.487 | 0.102942 |
+| 243.15 | -22 | 677.541 | 239.865 | 0.119376 |
+| 253.15 | -4 | 664.966 | 209.381 | 0.190026 |
+| 263.15 | 14 | 652.014 | 184.892 | 0.290640 |
+| 273.15 | 32 | 638.638 | 164.827 | 0.429248 |
+| 283.15 | 50 | 624.784 | 148.046 | 0.614790 |
+| 293.15 | 68 | 610.387 | 133.721 | 0.857040 |
+| 303.15 | 86 | 595.364 | 121.241 | 1.16654 |
+| 313.15 | 104 | 579.610 | 110.161 | 1.55453 |
+| 323.15 | 122 | 562.988 | 100.147 | 2.03297 |
+
+The NIST saturation pressures, plus 238.15 K (0.0930420 MPa), are also in `fluid-vapor.js`. Ammonia boils at about -28 F at atmospheric pressure, so the page now asks for a suction pressure or NPSHa before it will select a pump, the same as other boiling fluids. The dropdown label and `FLUIDS` now read SG 0.681, 0.251 cP at -33 C.
+
+NaOH 10%: the dropdown label and `FLUIDS` were synced to the table value at 68 F (SG 1.109, 1.70 cP).
 
 ## Not sourced (12): left at one temperature
 

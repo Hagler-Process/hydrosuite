@@ -1410,10 +1410,10 @@
     hcl: { name: 'HCl 20%', sg: 1.100, visc: 1.60, temp: 68, unit: 'F' },
     sulfuric: { name: 'H₂SO₄ 98%', sg: 1.840, visc: 26.0, temp: 68, unit: 'F' },
     sulfuric10: { name: 'H₂SO₄ 10%', sg: 1.065, visc: 1.30, temp: 68, unit: 'F' },
-    naoh: { name: 'NaOH 10%', sg: 1.110, visc: 1.50, temp: 68, unit: 'F' },
+    naoh: { name: 'NaOH 10%', sg: 1.109, visc: 1.70, temp: 68, unit: 'F' },
     methanol: { name: 'Methanol', sg: 0.791, visc: 0.59, temp: 68, unit: 'F' },
     ethanol: { name: 'Ethanol', sg: 0.789, visc: 1.20, temp: 68, unit: 'F' },
-    ammonia: { name: 'Liquid Ammonia', sg: 0.610, visc: 0.16, temp: -33, unit: 'C' }
+    ammonia: { name: 'Liquid Ammonia', sg: 0.681, visc: 0.251, temp: -33, unit: 'C' }
   };
 
   var AMBIENT = 'Water at ambient is the reference these curves were drawn for.';

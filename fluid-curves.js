@@ -482,5 +482,21 @@
         [212, 1.064, 0.3759],
       ]
     },
+    ammonia: {
+      name: "Liquid Ammonia",
+      source: "NIST Chemistry WebBook, Thermophysical Properties of Fluid Systems, ammonia (C7664417), saturated liquid, -33 to 50 C. Values as returned by the NIST WebBook fluid-property tool. Above -33 C the liquid is under its own vapor pressure (about 124 psia at 68 F).",
+      points: [
+        [-27.4, 0.6812, 0.3677],
+        [-22, 0.6775, 0.354],
+        [-4, 0.665, 0.3149],
+        [14, 0.652, 0.2836],
+        [32, 0.6386, 0.2581],
+        [50, 0.6248, 0.237],
+        [68, 0.6104, 0.2191],
+        [86, 0.5954, 0.2036],
+        [104, 0.5796, 0.1901],
+        [122, 0.563, 0.1779],
+      ]
+    },
   };
 });
