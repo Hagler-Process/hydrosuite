@@ -7,13 +7,17 @@
    A duty between two lines is an eighth-inch trim from diameter-squared
    affinity, not a linear diameter. Does not extrapolate or speed-scale.
    A duty returns every catalog size at the selected speed that can meet it.
-   The order is efficiency. 70 to 120 percent of BEP is preferred, 50 to 130
-   is allowable, and anything under 50 percent of BEP is flagged. A size
-   outside 20 to 150 percent of BEP is left off the list.
+   The list is ordered by where that duty sits relative to best efficiency
+   point. 70 to 120 percent of BEP is preferred and ranks first, 50 to 130
+   percent is allowable and ranks next, and the rest follow. Inside a region,
+   closer to 100 percent of BEP ranks first. A gap left of BEP counts one and
+   a half times the same gap to the right, because low flow is the harsher
+   side. Efficiency only breaks a tie. Anything under 50 percent of BEP is
+   flagged. A size outside 20 to 150 percent of BEP is left off the list.
    A non-water fluid corrects that water curve with the Hydraulic Institute
    preliminary method (ANSI/HI 9.6.7 section 9.6.7.4.6). It does not invent
-   catalog heads, efficiency, BHP, or NPSHr. The list is then ordered by where
-   that corrected water flow sits on the catalog range. */
+   catalog heads, efficiency, BHP, or NPSHr. Percent of BEP is read on the
+   corrected water flow. */
 (function (root, factory) {
   if (typeof module === 'object' && module.exports) module.exports = factory();
   else root.DeanRA = factory();
@@ -580,14 +584,6 @@
     return 100 * q / (e.qbep_gpm * diameter / bep.diameter_in);
   }
 
-  // preferred 70-120, allowable 50-130. Lower is a better seat inside a tie.
-  function bepPenalty(pct) {
-    if (pct == null) return 1000;
-    if (pct >= 70 && pct <= 120) return 0;
-    if (pct < 70) return 70 - pct;
-    return pct - 120;
-  }
-
   function bepZone(pct) {
     if (pct == null) return '';
     if (pct < 50) return 'low';
@@ -834,20 +830,43 @@
     return hit;
   }
 
-  /** Lower return means a ranks first. Order is efficiency. Within half a
-      point, a duty inside 70-120 percent of BEP ranks ahead of one outside it. */
+  // Low flow is the harsher side of BEP (recirculation, radial load, heat
+  // rise), so a gap below 100 percent of BEP counts 1.5 times the same gap
+  // above it. 80 percent scores 30; 110 percent scores 10; 120 percent scores 20.
+  var BEP_LEFT_WEIGHT = 1.5;
+  // Efficiency may reorder two sizes only inside this weighted-distance window.
+  var BEP_DISTANCE_TIE = 0.1;
+
+  // Same regions the card already flags. Lower is a better tier.
+  function bepTier(pct) {
+    var zone = bepZone(pct);
+    if (zone === 'preferred') return 0;
+    if (zone === 'allowable') return 1;
+    if (zone === 'low' || zone === 'high') return 2;
+    return 3;
+  }
+
+  function bepDistance(pct) {
+    if (pct == null || !isFinite(pct)) return 1e9;
+    if (pct >= 100) return pct - 100;
+    return (100 - pct) * BEP_LEFT_WEIGHT;
+  }
+
+  /** Lower return means a ranks first. Region first (preferred, then
+      allowable, then the rest), then distance from 100 percent of BEP,
+      with the low-flow side weighted. Efficiency breaks a tie. */
   function compareSelections(a, b) {
+    var ta = bepTier(a.pct_bep);
+    var tb = bepTier(b.pct_bep);
+    if (ta !== tb) return ta - tb;
+    var da = bepDistance(a.pct_bep);
+    var db = bepDistance(b.pct_bep);
+    if (Math.abs(da - db) > BEP_DISTANCE_TIE) return da - db;
     var ea = a.efficiency_pct;
     var eb = b.efficiency_pct;
     if (ea == null && eb == null) return sameCurveOrder(a, b);
     if (ea == null) return 1;
     if (eb == null) return -1;
-    // A real efficiency lead wins. The BEP window only breaks a near tie.
-    if (Math.abs(ea - eb) <= 0.5) {
-      var da = bepPenalty(a.pct_bep);
-      var db = bepPenalty(b.pct_bep);
-      if (Math.abs(da - db) > 0.2) return da - db;
-    }
     if (Math.abs(ea - eb) > 0.05) return eb - ea;
     return sameCurveOrder(a, b);
   }
@@ -1308,7 +1327,7 @@
   }
 
   var CATALOG_LIMIT_NOTE = 'This catalog does not include pumps larger than 10 in, so a better Dean size may still exist above 10 in.';
-  var RANK_NOTE = 'The list is ordered by efficiency. 70 to 120 percent of BEP is preferred. 50 to 130 percent is allowable. Below 50 percent of BEP is flagged, because low flow adds heat. A size outside 20 to 150 percent of BEP is not listed.';
+  var RANK_NOTE = 'The list is ordered by where the duty sits relative to best efficiency point. 70 to 120 percent of BEP is preferred and ranks first. 50 to 130 percent is allowable and ranks next. Inside a region, closer to 100 percent of BEP ranks first, and a gap left of BEP counts more than the same gap to the right. Efficiency breaks a tie. Below 50 percent of BEP is flagged, because low flow adds heat. A size outside 20 to 150 percent of BEP is not listed.';
   var SHARED_CURVE_NOTE = 'RA and RWA share the same head-capacity curve.';
   var VISCOSITY_NOTE = 'Dean sheets are drawn to 70 SSU. Above that, the Hydraulic Institute correction applies and the result is not a sheet reading.';
   var NPSH_MARGIN_NOTE = 'For a hot liquid near its vapor pressure, keep NPSH available at least 3 to 5 ft above NPSHr, or about 1.1 to 1.3 times NPSHr, whichever is larger.';
@@ -2309,6 +2328,7 @@
     efficiencyAt: efficiencyAt,
     pctBep: pctBep,
     bepZone: bepZone,
+    compareSelections: compareSelections,
     brakeHorsepower: brakeHorsepower,
     motorHorsepower: motorHorsepower,
     MOTOR_RULE: MOTOR_RULE,

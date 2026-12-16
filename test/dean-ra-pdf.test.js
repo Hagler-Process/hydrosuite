@@ -43,7 +43,10 @@ assert.strictEqual(DeanPdf.REFERENCE, 'Reference only. Up to 70 SSU.');
 assert.strictEqual(DeanPdf.FREIGHT, 'Freight is calculated at checkout.');
 
 const duty = DeanRA.select(catalog, { q_gpm: 100, h_ft: 240, fluid: 'water', temp: 68, unit: 'F', rpm: 3500 });
-const hit = duty.pick;
+const hit = duty.selections.find(function (item) {
+  return item.curve.size.replace(/\s+/g, '') === '1x1.5x8';
+});
+assert.ok(hit);
 assert.strictEqual(DeanRA.powerFrame(hit.curve), 'RA2096');
 assert.strictEqual(hit.curve.size.replace(/\s+/g, ''), '1x1.5x8');
 const quote = DeanRA.packageQuote(prices, hit.curve, hit.diameter_in, hit.motor_hp, hit.curve.rpm);
