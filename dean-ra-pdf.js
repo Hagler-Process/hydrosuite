@@ -390,6 +390,10 @@
     }
     if (spec.flag) paragraph(spec.flag, 10, true, brown, 6);
     if (spec.correction) paragraph(spec.correction, 10, false, ink, 6);
+    if (spec.coldStart) paragraph(spec.coldStart, 10, false, ink, 4);
+    if (spec.coldNotes && spec.coldNotes.length) {
+      for (var cn = 0; cn < spec.coldNotes.length; cn++) paragraph(spec.coldNotes[cn], 9, false, brown, 4);
+    }
     y += 4;
     drawChart();
     paragraph(spec.reference || REFERENCE, 9, false, muted, 4);

@@ -865,6 +865,87 @@ function sizeKey(hit) {
   assert.strictEqual(runout.length, 1);
   assert.ok(runout[0].indexOf('The motor is not sized for cold runout.') > 0);
   assert.ok(hot.bhp_cold_end > hot.motor_hp);
+  assert.ok(hot.bhp_cold <= hot.bhp_cold_end + 1e-6);
+}
+
+// Cold viscosity past the end of the trim. Do not invent bhp beyond qMax.
+{
+  function byModel(result, model) {
+    const hit = (result.selections || []).find(function (h) { return h.curve.model === model; });
+    assert.ok(hit, 'missing ' + model);
+    return hit;
+  }
+  function oil(q, h, extra) {
+    return DeanRA.select(catalog, Object.assign({
+      q_gpm: q, h_ft: h, fluid: 'therminol66', temp: 500, unit: 'F', rpm: 3500, service: 'ra', t_start: 70
+    }, extra || {}));
+  }
+  const r1085 = byModel(oil(100, 100), 'R1085-A2');
+  assert.strictEqual(r1085.diameter_in, 5.75);
+  assert.strictEqual(r1085.qMax, 107);
+  assert.strictEqual(r1085.cold_capped, true);
+  assert.ok(Math.abs(r1085.bhp_cold - 10.2986) < 0.02, 'cold bhp ' + r1085.bhp_cold);
+  assert.ok(r1085.bhp_cold < 11, 'phantom rated-flow bhp was 13.8');
+  assert.ok(r1085.bhp_cold <= r1085.bhp_cold_end + 1e-6);
+  // 10.3 bhp is above the 10 hp step. Service factor 1.0 takes the next step.
+  assert.strictEqual(DeanRA.motorHorsepower(r1085.bhp_cold), 15);
+  assert.strictEqual(r1085.motor_hp, 15);
+  assert.strictEqual(r1085.motor_basis, 'startup');
+  assert.strictEqual(r1085.cold_start_line,
+    'Cold start at 70 °F: viscosity limits flow to 93 gpm at 10.3 bhp (SG 1.007, 111.8 cSt) until the fluid warms up.');
+  assert.strictEqual(r1085.notes.filter(function (n) { return n.indexOf('Runout would draw') >= 0; }).length, 0);
+  assert.ok(r1085.motor_set_by.indexOf('10.3 bhp, flow limited to 93 gpm') > 0);
+
+  const r1585 = byModel(oil(200, 150), 'R1585-A2');
+  assert.strictEqual(r1585.cold_capped, true);
+  assert.ok(Math.abs(r1585.bhp_cold - 20.4) < 0.15, 'cold bhp ' + r1585.bhp_cold);
+  assert.ok(r1585.bhp_cold <= r1585.bhp_cold_end + 1e-6);
+  assert.strictEqual(r1585.cold_start_line,
+    'Cold start at 70 °F: viscosity limits flow to 186 gpm at 20.4 bhp (SG 1.007, 111.8 cSt) until the fluid warms up.');
+  const r20100 = byModel(oil(300, 200), 'R20100-A2');
+  assert.strictEqual(r20100.cold_capped, true);
+  assert.ok(Math.abs(r20100.bhp_cold - 34.6) < 0.15, 'cold bhp ' + r20100.bhp_cold);
+  assert.ok(r20100.bhp_cold <= r20100.bhp_cold_end + 1e-6);
+  assert.strictEqual(r20100.cold_start_line,
+    'Cold start at 70 °F: viscosity limits flow to 287 gpm at 34.6 bhp (SG 1.007, 111.8 cSt) until the fluid warms up.');
+  [oil(200, 150), oil(300, 200)].forEach(function (result) {
+    result.selections.forEach(function (hit) {
+      if (hit.bhp_cold == null || hit.bhp_cold_end == null) return;
+      assert.ok(hit.bhp_cold <= hit.bhp_cold_end + 1e-6, hit.curve.model);
+    });
+  });
+
+  // Rated flow is still on the curve. Same sentence as before.
+  const reachable = byModel(oil(150, 150), 'R1585-A2');
+  assert.strictEqual(reachable.cold_capped, false);
+  assert.strictEqual(reachable.motor_hp, 15);
+  assert.strictEqual(reachable.cold_start_line,
+    'Cold start at 70 °F: 14.3 bhp at rated flow (SG 1.007, 111.8 cSt). Runout would draw 16.5 bhp.');
+  assert.ok(reachable.bhp_cold <= reachable.bhp_cold_end + 1e-6);
+  const warm = byModel(oil(100, 100, { t_start: 100 }), 'R1085-A2');
+  assert.strictEqual(warm.cold_capped, false);
+  assert.strictEqual(warm.motor_hp, 10);
+  assert.strictEqual(warm.cold_start_line,
+    'Cold start at 100 °F: 9.0 bhp at rated flow (SG 0.997, 34.0 cSt). Runout would draw 9.2 bhp.');
+  assert.ok(warm.bhp_cold <= warm.bhp_cold_end + 1e-6);
+
+  const fluids = ['therminol55', 'therminol66', 'therminolVP1', 'dowthermA', 'dowthermQ', 'syltherm800'];
+  const duties = [[80, 100], [100, 100], [100, 200], [150, 150], [200, 150], [300, 200], [400, 120]];
+  [300, 400, 500].forEach(function (temp) {
+    fluids.forEach(function (fluid) {
+      duties.forEach(function (duty) {
+        const result = DeanRA.select(catalog, {
+          q_gpm: duty[0], h_ft: duty[1], fluid: fluid, temp: temp, unit: 'F',
+          rpm: 3500, service: 'ra', t_start: 70
+        });
+        (result.selections || []).forEach(function (hit) {
+          if (hit.bhp_cold == null || hit.bhp_cold_end == null) return;
+          assert.ok(hit.bhp_cold <= hit.bhp_cold_end + 1e-6,
+            fluid + ' ' + temp + 'F ' + duty.join('/') + ' ' + hit.curve.model);
+        });
+      });
+    });
+  });
 }
 
 // Cold start is only shown when start-up differs from operating, and a cold runout never upsizes the motor.

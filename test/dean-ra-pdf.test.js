@@ -231,4 +231,27 @@ assert.ok(embed.indexOf('hydrosuite:download') > 0);
 assert.ok(embed.indexOf('saveDownload') > 0);
 assert.ok(embed.indexOf('navigator.share') > 0);
 
+const coldDuty = DeanRA.select(catalog, {
+  q_gpm: 100, h_ft: 100, fluid: 'therminol66', temp: 500, unit: 'F', rpm: 3500, service: 'ra', t_start: 70
+});
+const coldHit = coldDuty.selections.find(function (h) { return h.curve.model === 'R1085-A2'; });
+assert.ok(coldHit.cold_start_line.indexOf('viscosity limits flow to 93 gpm at 10.3 bhp') > 0);
+assert.ok(page.indexOf('coldStart: hit.cold_start_line') > 0);
+assert.ok(page.indexOf('overflow-wrap: break-word') > 0);
+const coldSheet = DeanPdf.build({
+  date: 'December 17, 2026',
+  title: 'RA3146  \u00b7  1 x 3 x 8.5',
+  subtitle: '100 gpm at 100 ft  \u00b7  3500 rpm  \u00b7  5.75 in impeller trim',
+  coldStart: coldHit.cold_start_line,
+  coldNotes: (coldHit.notes || []).filter(function (note) { return note.indexOf('Cold start') === 0; }),
+  chart: TINY_JPEG,
+  chartWidth: 720,
+  chartHeight: 480
+});
+const coldText = pdfText(coldSheet);
+assert.strictEqual(pageCount(coldSheet), 1);
+assert.ok(coldText.indexOf('viscosity limits flow to 93 gpm at 10.3 bhp') > 0);
+assert.ok(coldText.indexOf('until the fluid warms up.') > 0);
+assert.ok(coldText.indexOf('Runout would draw') < 0);
+
 console.log('dean-ra-pdf tests passed');
