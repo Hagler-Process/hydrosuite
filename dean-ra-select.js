@@ -27,22 +27,49 @@
     therminol55: { pourF: -65, warnAboveF: 570, blockAboveF: 600 },
     therminol66: { pourF: -25, blockAboveF: 650 },
     therminolVP1: { crystallizeF: 54, blockAboveF: 750 },
-    dowthermA: { freezeF: 54, blockAboveF: 750 },
+    dowthermA: { freezeF: 53.6, blockAboveF: 750 },
     dowthermQ: { minUseF: -30, blockAboveF: 625 },
     syltherm800: { minUseF: -40, blockAboveF: 750 },
     xlt: { minUseF: -150, blockAboveF: 500 },
+    marlothermSH: { blockAboveF: 620 },
     pg30: { blockAboveF: 250 },
     pg50: { blockAboveF: 250 },
     eg30: { blockAboveF: 250 },
     eg50: { blockAboveF: 250 }
   };
+  // Old menu ids and fixed-temperature clones. A saved duty or URL that still
+  // names one of these uses water instead of throwing or inventing properties.
   var FLUID_ALIAS = {
     eg50c: 'eg50',
     therminol66h: 'therminol66',
     dowthermA260: 'dowthermA',
     dowthermQ200: 'dowthermQ',
     syltherm800h: 'syltherm800',
-    mineralOil200: 'mineralOil100'
+    water60: 'water',
+    water80: 'water',
+    water100: 'water',
+    water121: 'water',
+    water150: 'water',
+    water180: 'water',
+    condensate: 'water',
+    seawater: 'water',
+    mineralOil100: 'water',
+    mineralOil200: 'water',
+    crude: 'water',
+    crudemed: 'water',
+    diesel: 'water',
+    fo6: 'water',
+    gasoline: 'water',
+    jetA: 'water',
+    isovg32: 'water',
+    isovg68: 'water',
+    hcl: 'water',
+    sulfuric: 'water',
+    sulfuric10: 'water',
+    naoh: 'water',
+    methanol: 'water',
+    ethanol: 'water',
+    ammonia: 'water'
   };
   var CATALOG_FT = 3;
   var ON_LINE_FT = CATALOG_FT;
@@ -1023,9 +1050,6 @@
     }
     var ends = tableEnds(id);
     if (ends && (tempF < ends.lo - 1e-6 || tempF > ends.hi + 1e-6)) {
-      if (id === 'mineralOil100') {
-        return { blocked: true, message: 'No viscosity data for mineral oil at ' + degF(tempF) };
-      }
       var side = tempF < ends.lo ? 'below ' + degF(ends.lo) : 'above ' + degF(ends.hi);
       return { blocked: true, message: 'No property data for ' + name + ' ' + side };
     }
@@ -1369,18 +1393,10 @@
     }
     return 'At ' + formatGpm(q) + ' gpm the trim is ' + formatFt(head) + ' ft, ' + rel + ', with ' + end + '.';
   }
-  // Properties already printed on the fluid menu. Nothing here is guessed.
-  // temp/unit is the condition those viscosity and specific-gravity values belong to.
+  // Reference condition for each fluid still on the menu. Temperature curves
+  // override these whenever a temperature is entered.
   var FLUIDS = {
     water: { name: 'Water', sg: 1.000, visc: 1.002, temp: 68, unit: 'F' },
-    water60: { name: 'Water', sg: 0.983, visc: 0.467, temp: 140, unit: 'F' },
-    water80: { name: 'Water', sg: 0.972, visc: 0.354, temp: 176, unit: 'F' },
-    water100: { name: 'Water', sg: 0.958, visc: 0.282, temp: 212, unit: 'F' },
-    water121: { name: 'Water', sg: 0.943, visc: 0.230, temp: 250, unit: 'F' },
-    water150: { name: 'Water', sg: 0.917, visc: 0.183, temp: 302, unit: 'F' },
-    water180: { name: 'Water', sg: 0.887, visc: 0.150, temp: 356, unit: 'F' },
-    condensate: { name: 'Steam Condensate', sg: 0.965, visc: 0.314, temp: 90, unit: 'C' },
-    seawater: { name: 'Seawater', sg: 1.025, visc: 1.072, temp: 20, unit: 'C' },
     eg30: { name: 'Ethylene Glycol 30%', sg: 1.055, visc: 2.50, temp: 20, unit: 'C' },
     eg50: { name: 'Ethylene Glycol 50%', sg: 1.085, visc: 4.50, temp: 20, unit: 'C' },
     eg50c: { name: 'Ethylene Glycol 50%', sg: 1.095, visc: 11.5, temp: -10, unit: 'C' },
@@ -1397,23 +1413,7 @@
     syltherm800: { name: 'Syltherm 800', sg: 0.820, visc: 0.540, temp: 200, unit: 'C' },
     syltherm800h: { name: 'Syltherm 800', sg: 0.726, visc: 0.280, temp: 350, unit: 'C' },
     xlt: { name: 'Syltherm XLT', sg: 0.985, visc: 12.00, temp: -40, unit: 'C' },
-    mineralOil100: { name: 'Mineral Oil HTF', sg: 0.840, visc: 5.500, temp: 100, unit: 'C' },
-    mineralOil200: { name: 'Mineral Oil HTF', sg: 0.780, visc: 1.800, temp: 200, unit: 'C' },
-    crude: { name: 'Light Crude Oil', sg: 0.870, visc: 5.00, temp: 68, unit: 'F' },
-    crudemed: { name: 'Medium Crude Oil', sg: 0.900, visc: 15.0, temp: 68, unit: 'F' },
-    diesel: { name: 'Diesel / No.2 Fuel Oil', sg: 0.850, visc: 3.00, temp: 68, unit: 'F' },
-    fo6: { name: 'Fuel Oil No.6', sg: 0.990, visc: 300, temp: 122, unit: 'F' },
-    gasoline: { name: 'Gasoline', sg: 0.720, visc: 0.50, temp: 68, unit: 'F' },
-    jetA: { name: 'Jet Fuel A', sg: 0.800, visc: 1.50, temp: 68, unit: 'F' },
-    isovg32: { name: 'Lube Oil ISO VG 32', sg: 0.860, visc: 32.0, temp: 104, unit: 'F' },
-    isovg68: { name: 'Lube Oil ISO VG 68', sg: 0.870, visc: 68.0, temp: 104, unit: 'F' },
-    hcl: { name: 'HCl 20%', sg: 1.100, visc: 1.60, temp: 68, unit: 'F' },
-    sulfuric: { name: 'H₂SO₄ 98%', sg: 1.840, visc: 26.0, temp: 68, unit: 'F' },
-    sulfuric10: { name: 'H₂SO₄ 10%', sg: 1.065, visc: 1.30, temp: 68, unit: 'F' },
-    naoh: { name: 'NaOH 10%', sg: 1.109, visc: 1.70, temp: 68, unit: 'F' },
-    methanol: { name: 'Methanol', sg: 0.791, visc: 0.59, temp: 68, unit: 'F' },
-    ethanol: { name: 'Ethanol', sg: 0.789, visc: 1.20, temp: 68, unit: 'F' },
-    ammonia: { name: 'Liquid Ammonia', sg: 0.681, visc: 0.251, temp: -33, unit: 'C' }
+    marlothermSH: { name: 'Marlotherm SH', sg: 0.874, visc: 0.501, temp: 500, unit: 'F' }
   };
 
   var AMBIENT = 'Water at ambient is the reference these curves were drawn for.';
@@ -1558,35 +1558,55 @@
       ' (' + formatNu(nu) + ' cSt) at ' + formatStoredTemp(rec) + '. ';
   }
 
-  // Saturated liquid water from 32 °F through 400 °F.
-  // Density is IAPWS R7-97(2012), the industrial formulation, saturated liquid.
-  // Viscosity is IAPWS R12-08. Specific gravity is that density in g/cm³.
+  // Saturated liquid water from 32 °F through 400 °F, every 10 °F, plus 400 °F.
+  // Each row is [°F, specific gravity g/cm³, dynamic viscosity cP].
+  // Specific gravity is linear between points. Viscosity is log-linear, the
+  // same interpolation the oil tables use for kinematic viscosity.
+  // Density is IAPWS-95 and viscosity is IAPWS 2008 (CoolProp 8.0.0; the same
+  // formulations NIST WebBook / REFPROP use). IAPWS-95 and IF97 differ by
+  // less than 0.00002 SG from 32 to 400 °F.
   // 400 °F is the RWA4166 and RWA4206 pumping limit, and 320 °F is the
-  // RWA2096 limit (Dean bulletin C-1.4.46). A temperature outside the table
-  // stays on the nearest end. It is not extended past the RWA limit.
+  // RWA2096 limit (Dean bulletin C-1.4.46). waterProperties holds a
+  // temperature outside the table at the nearest end. select() refuses it.
   var WATER_SAT_F = [
-    [32, 0.999793, 1.7920],
-    [40, 0.999924, 1.5453],
-    [50, 0.999654, 1.3060],
-    [60, 0.998969, 1.1211],
-    [68, 0.998161, 1.0016],
-    [80, 0.996564, 0.8572],
-    [100, 0.993013, 0.6809],
-    [120, 0.988507, 0.5569],
-    [140, 0.983175, 0.4660],
-    [160, 0.977111, 0.3975],
-    [176, 0.971779, 0.3540],
-    [200, 0.963039, 0.3026],
-    [212, 0.958354, 0.2816],
-    [230, 0.950950, 0.2546],
-    [250, 0.942207, 0.2298],
-    [275, 0.930535, 0.2045],
-    [302, 0.917007, 0.1826],
-    [320, 0.907451, 0.1704],
-    [340, 0.896316, 0.1587],
-    [356, 0.887005, 0.1504],
-    [380, 0.872335, 0.1395],
-    [400, 0.859427, 0.1315]
+    [32, 0.999792, 1.792],
+    [42, 0.999906, 1.4921],
+    [52, 0.999549, 1.2653],
+    [62, 0.998789, 1.0891],
+    [72, 0.997678, 0.9494],
+    [82, 0.996255, 0.8364],
+    [92, 0.994553, 0.7437],
+    [102, 0.992595, 0.6666],
+    [112, 0.990404, 0.6017],
+    [122, 0.987996, 0.5465],
+    [132, 0.985386, 0.4992],
+    [142, 0.982585, 0.4583],
+    [152, 0.979605, 0.4227],
+    [162, 0.976453, 0.3915],
+    [172, 0.973137, 0.3641],
+    [182, 0.969664, 0.3398],
+    [192, 0.966038, 0.3182],
+    [202, 0.962265, 0.2989],
+    [212, 0.958349, 0.2816],
+    [222, 0.954292, 0.266],
+    [232, 0.950098, 0.2519],
+    [242, 0.945769, 0.2391],
+    [252, 0.941305, 0.2275],
+    [262, 0.936709, 0.2169],
+    [272, 0.931981, 0.2072],
+    [282, 0.927122, 0.1983],
+    [292, 0.922131, 0.1902],
+    [302, 0.917008, 0.1826],
+    [312, 0.911751, 0.1756],
+    [322, 0.906361, 0.1692],
+    [332, 0.900833, 0.1632],
+    [342, 0.895168, 0.1576],
+    [352, 0.889362, 0.1524],
+    [362, 0.883411, 0.1475],
+    [372, 0.877313, 0.1429],
+    [382, 0.871064, 0.1386],
+    [392, 0.864658, 0.1346],
+    [400, 0.859418, 0.1315]
   ];
 
   function waterProperties(tempF) {
@@ -1608,10 +1628,14 @@
     var b = WATER_SAT_F[Math.min(i + 1, WATER_SAT_F.length - 1)];
     var span = b[0] - a[0];
     var u = span ? (t - a[0]) / span : 0;
+    var visc = a[2];
+    if (span && a[2] > 0 && b[2] > 0) {
+      visc = Math.exp(Math.log(a[2]) + (Math.log(b[2]) - Math.log(a[2])) * u);
+    }
     return {
       f: t,
       sg: a[1] + (b[1] - a[1]) * u,
-      visc: a[2] + (b[2] - a[2]) * u,
+      visc: visc,
       clamped: clamped
     };
   }

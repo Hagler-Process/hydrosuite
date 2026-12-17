@@ -375,53 +375,28 @@ th { font-weight: 600; }
       <div class="field">
         <label for="sel-fluid">Fluid</label>
         <select id="sel-fluid">
-          <optgroup label="Water">
-            <option value="water" selected>Water</option>
-            <option value="water60">Water @ 60°C / 140°F  (SG=0.983, μ=0.467 cP)</option>
-            <option value="water80">Water @ 80°C / 176°F  (SG=0.972, μ=0.354 cP)</option>
-            <option value="water100">Water @ 100°C / 212°F  (SG=0.958, μ=0.282 cP)</option>
-            <option value="water121">Water @ 121°C / 250°F  (SG=0.943, μ=0.230 cP)</option>
-            <option value="water150">Water @ 150°C / 302°F  (SG=0.917, μ=0.183 cP)</option>
-            <option value="water180">Water @ 180°C / 356°F  (SG=0.887, μ=0.150 cP)</option>
-            <option value="condensate">Steam Condensate @ 90°C  (SG=0.965, μ=0.314 cP)</option>
-            <option value="seawater">Seawater @ 20°C  (SG=1.025, μ=1.072 cP)</option>
-          </optgroup>
-          <optgroup label="Glycol / Antifreeze">
-            <option value="eg30">Ethylene Glycol 30%</option>
-            <option value="eg50">Ethylene Glycol 50%</option>
-            <option value="pg30">Propylene Glycol 30%</option>
-            <option value="pg50">Propylene Glycol 50%</option>
-          </optgroup>
           <optgroup label="Thermal / Heat Transfer Fluids">
-            <option value="dowthermA">Dowtherm A</option>
-            <option value="dowthermQ">Dowtherm Q</option>
             <option value="therminol55">Therminol 55</option>
             <option value="therminol66">Therminol 66</option>
             <option value="therminolVP1">Therminol VP-1</option>
+            <option value="dowthermA">Dowtherm A</option>
+            <option value="dowthermQ">Dowtherm Q</option>
             <option value="syltherm800">Syltherm 800</option>
             <option value="xlt">Syltherm XLT</option>
-            <option value="mineralOil100">Mineral Oil HTF</option>
+            <option value="marlothermSH">Marlotherm SH</option>
           </optgroup>
-          <optgroup label="Hydrocarbons">
-            <option value="crude">Light Crude Oil  (SG=0.870, μ=5.00 cP)</option>
-            <option value="crudemed">Medium Crude Oil  (SG=0.900, μ=15.0 cP)</option>
-            <option value="diesel">Diesel / No.2 Fuel Oil  (SG=0.850, μ=3.00 cP)</option>
-            <option value="fo6">Fuel Oil No.6  (SG=0.990, μ=300 cP)</option>
-            <option value="gasoline">Gasoline  (SG=0.720, μ=0.50 cP)</option>
-            <option value="jetA">Jet Fuel A  (SG=0.800, μ=1.50 cP)</option>
-            <option value="isovg32">Lube Oil ISO VG 32  (SG=0.860, μ=32.0 cP)</option>
-            <option value="isovg68">Lube Oil ISO VG 68  (SG=0.870, μ=68.0 cP)</option>
+          <optgroup label="Water">
+            <option value="water" selected>Water</option>
           </optgroup>
-          <optgroup label="Chemicals">
-            <option value="hcl">HCl 20%  (SG=1.100, μ=1.60 cP)</option>
-            <option value="sulfuric">H₂SO₄ 98%  (SG=1.840, μ=26.0 cP)</option>
-            <option value="sulfuric10">H₂SO₄ 10%  (SG=1.065, μ=1.30 cP)</option>
-            <option value="naoh">NaOH 10%  (SG=1.109, μ=1.70 cP)</option>
-            <option value="methanol">Methanol  (SG=0.791, μ=0.59 cP)</option>
-            <option value="ethanol">Ethanol  (SG=0.789, μ=1.20 cP)</option>
-            <option value="ammonia">Liquid Ammonia @ -33°C  (SG=0.681, μ=0.251 cP)</option>
+          <optgroup label="Glycol / Antifreeze">
+            <option value="eg30">Ethylene Glycol 30% (by volume)</option>
+            <option value="eg50">Ethylene Glycol 50% (by volume)</option>
+            <option value="pg30">Propylene Glycol 30% (by volume)</option>
+            <option value="pg50">Propylene Glycol 50% (by volume)</option>
           </optgroup>
-          <option value="custom">Custom</option>
+          <optgroup label="Custom">
+            <option value="custom">Custom</option>
+          </optgroup>
         </select>
       </div>
       <div class="field">
@@ -557,18 +532,11 @@ function esc(s) {
 // unit it is printed in. The page keeps the user's unit (°F by default) and converts
 // this value into it. This number is not a viscosity correction.
 var FLUID_TEMP = {
-  water: [68, 'F'], water60: [140, 'F'], water80: [176, 'F'], water100: [212, 'F'],
-  water121: [250, 'F'], water150: [302, 'F'], water180: [356, 'F'],
-  condensate: [90, 'C'], seawater: [20, 'C'],
-  eg30: [20, 'C'], eg50: [20, 'C'], pg30: [20, 'C'], pg50: [20, 'C'],
-  dowthermA: [150, 'C'], dowthermQ: [100, 'C'],
   therminol55: [100, 'C'], therminol66: [150, 'C'], therminolVP1: [200, 'C'],
-  syltherm800: [200, 'C'], xlt: [-40, 'C'],
-  mineralOil100: [100, 'C'],
-  crude: [68, 'F'], crudemed: [68, 'F'], diesel: [68, 'F'], fo6: [122, 'F'],
-  gasoline: [68, 'F'], jetA: [68, 'F'], isovg32: [104, 'F'], isovg68: [104, 'F'],
-  hcl: [68, 'F'], sulfuric: [68, 'F'], sulfuric10: [68, 'F'], naoh: [68, 'F'],
-  methanol: [68, 'F'], ethanol: [68, 'F'], ammonia: [-33, 'C']
+  dowthermA: [150, 'C'], dowthermQ: [100, 'C'],
+  syltherm800: [200, 'C'], xlt: [-40, 'C'], marlothermSH: [260, 'C'],
+  water: [68, 'F'],
+  eg30: [20, 'C'], eg50: [20, 'C'], pg30: [20, 'C'], pg50: [20, 'C']
 };
 var TEMP_UNIT = 'F';
 // True once the user types a temperature. A fluid change then leaves that value alone.
@@ -1469,7 +1437,8 @@ function restoreDuty() {
   if (npsha) npsha.value = state.npsha || '';
   if (psig) psig.value = state.psig || '';
   var fluidId = DeanRA.canonicalFluid ? DeanRA.canonicalFluid(state.fluid) : state.fluid;
-  if (hasOption('sel-fluid', fluidId)) document.getElementById('sel-fluid').value = fluidId;
+  if (!hasOption('sel-fluid', fluidId)) fluidId = 'water';
+  document.getElementById('sel-fluid').value = fluidId;
   var model = document.getElementById('sel-model');
   if (model && model.options.length) {
     var wanted = DEAN_CATALOG ? knownFrame(state.model) : state.model;

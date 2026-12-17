@@ -6,7 +6,7 @@ const path = require('path');
 const DeanRA = require('../dean-ra-select.js');
 
 const catalog = JSON.parse(fs.readFileSync(path.join(__dirname, '../data/dean-ra-curves.json'), 'utf8'));
-const fluids = ['water', 'therminol55', 'therminol66', 'therminolVP1', 'dowthermA', 'dowthermQ', 'syltherm800', 'xlt', 'pg50', 'eg50', 'mineralOil100', 'crude'];
+const fluids = ['water', 'therminol55', 'therminol66', 'therminolVP1', 'dowthermA', 'dowthermQ', 'syltherm800', 'xlt', 'marlothermSH', 'pg30', 'pg50', 'eg30', 'eg50'];
 const temps = [-40, -20, 0, 32, 70, 150, 212, 250, 320, 400, 500, 570, 600, 650];
 const duties = [[50, 80], [100, 200], [200, 150], [400, 100]];
 const speeds = [3500, 1750];

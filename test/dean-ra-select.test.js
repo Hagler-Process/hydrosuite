@@ -154,8 +154,9 @@ function findSize(result, size) {
 // BHP carries specific gravity. NPSHr is absent when this speed was not tested, never a scaled number.
 {
   const water = pick(200, 150);
-  const oil = DeanRA.select(catalog, { q_gpm: 200, h_ft: 150, fluid: 'crude', temp: 68, unit: 'F', rpm: 3500 });
-  assert.ok(Math.abs(oil.pick.bhp / water.pick.bhp - 0.87) < 0.05, 'crude SG should scale power');
+  const oil = DeanRA.select(catalog, { q_gpm: 200, h_ft: 150, fluid: 'marlothermSH', temp: 500, unit: 'F', rpm: 3500 });
+  assert.ok(oil.pick && oil.correction.sg > 0);
+  assert.ok(Math.abs(oil.pick.bhp / water.pick.bhp - oil.correction.sg) < 0.02, 'fluid SG should scale power');
   const slow = catalog.curves.find(function (c) { return c.model === 'RA1060-A2' && c.rpm === 1750; });
   assert.ok(slow.npshr_fit && slow.npshr_fit.c1 > 0, '1750 NPSHr comes from the printed chart');
   assert.ok(DeanRA.npshrAt(slow, 40) > 2);
@@ -211,6 +212,24 @@ function findSize(result, size) {
     assert.strictEqual(DeanRA.fluids[m[1]].sg, Number(sg[1]));
     assert.strictEqual(DeanRA.fluids[m[1]].visc, Number(mu[1]));
   }
+  const menu = html.slice(html.indexOf('id="sel-fluid"'), html.indexOf('</select>', html.indexOf('id="sel-fluid"')));
+  const ids = [];
+  const idRe = /<option value="([^"]+)"/g;
+  while ((m = idRe.exec(menu))) ids.push(m[1]);
+  assert.deepStrictEqual(ids, [
+    'therminol55', 'therminol66', 'therminolVP1', 'dowthermA', 'dowthermQ', 'syltherm800', 'xlt', 'marlothermSH',
+    'water', 'eg30', 'eg50', 'pg30', 'pg50', 'custom'
+  ]);
+  assert.ok(menu.indexOf('selected>Water</option>') > 0);
+  assert.ok(menu.indexOf('Ethylene Glycol 30% (by volume)') > 0);
+  assert.ok(menu.indexOf('Propylene Glycol 50% (by volume)') > 0);
+  const thermalAt = menu.indexOf('Thermal / Heat Transfer Fluids');
+  const waterAt = menu.indexOf('label="Water"');
+  const glycolAt = menu.indexOf('Glycol / Antifreeze');
+  const customAt = menu.indexOf('label="Custom"');
+  assert.ok(thermalAt >= 0 && thermalAt < waterAt && waterAt < glycolAt && glycolAt < customAt);
+  ['water60', 'water80', 'water180', 'condensate', 'seawater', 'mineralOil100', 'crude', 'hcl', 'ammonia', 'Hydrocarbons', 'Chemicals']
+    .forEach(function (gone) { assert.ok(menu.indexOf(gone) < 0, gone); });
   assert.ok(html.indexOf('3500 rpm') > 0);
   // The speed menu is built from the catalog, so 1150 is not hard-coded in the page.
   assert.ok(html.indexOf('1150 rpm') < 0);
@@ -467,7 +486,7 @@ function findSize(result, size) {
     return s.curve.size.replace(/\s+/g, '') === '1.5x3x8.5';
   });
   assert.strictEqual(hot.correction.status, 'water');
-  assert.ok(Math.abs(hot.correction.sg - 0.859427) < 1e-6, '400 F SG ' + hot.correction.sg);
+  assert.ok(Math.abs(hot.correction.sg - 0.859418) < 1e-6, '400 F SG ' + hot.correction.sg);
   assert.ok(Math.abs(hotHit.bhp / hit.bhp - hot.correction.sg) < 0.002);
   assert.ok(hotHit.bhp < hit.bhp);
   const page = fs.readFileSync(path.join(__dirname, '../index.html'), 'utf8');
@@ -484,11 +503,11 @@ function findSize(result, size) {
     const sized = cold.selections.find(function (s) { return s.curve.size.replace(/\s+/g, '') === '1.5x3x8.5'; });
     const sizedMid = mid.selections.find(function (s) { return s.curve.size.replace(/\s+/g, '') === '1.5x3x8.5'; });
     const sizedHot = hot356.selections.find(function (s) { return s.curve.size.replace(/\s+/g, '') === '1.5x3x8.5'; });
-    assert.ok(Math.abs(cold.correction.sg - 0.998161) < 1e-6);
-    assert.ok(Math.abs(cold.correction.visc - 1.0016) < 1e-6);
-    assert.ok(Math.abs(mid.correction.sg - 0.942207) < 1e-6);
-    assert.ok(Math.abs(hot356.correction.sg - 0.887005) < 1e-6);
-    assert.ok(Math.abs(hot356.correction.visc - 0.1504) < 1e-6);
+    assert.ok(Math.abs(cold.correction.sg - 0.9981224) < 1e-6);
+    assert.ok(Math.abs(cold.correction.visc - 1.00299008) < 1e-6);
+    assert.ok(Math.abs(mid.correction.sg - 0.9421978) < 1e-6);
+    assert.ok(Math.abs(hot356.correction.sg - 0.8869816) < 1e-6);
+    assert.ok(Math.abs(hot356.correction.visc - 0.15042076) < 1e-6);
     assert.ok(Math.abs(sized.bhp * mid.correction.sg / cold.correction.sg - sizedMid.bhp) < 0.02);
     assert.ok(Math.abs(sized.bhp * hot356.correction.sg / cold.correction.sg - sizedHot.bhp) < 0.02);
     assert.ok(Math.abs(sized.bhp_end * hot356.correction.sg / cold.correction.sg - sizedHot.bhp_end) < 0.02);
@@ -525,16 +544,13 @@ function findSize(result, size) {
       q_gpm: 100, h_ft: 200, fluid: 'therminol66h', temp: 302, unit: 'F', rpm: 3500
     });
     assert.ok(Math.abs(alias.correction.sg - oil.correction.sg) < 1e-9);
-    const crudeHot = DeanRA.select(catalog, {
-      q_gpm: 100, h_ft: 200, fluid: 'crude', temp: 200, unit: 'F', rpm: 3500
-    });
-    assert.strictEqual(crudeHot.blocked, true);
-    assert.ok(crudeHot.message.indexOf('No property data') >= 0);
-    assert.strictEqual(crudeHot.pick, null);
-    const crudeStored = DeanRA.select(catalog, {
+    const retired = DeanRA.select(catalog, {
       q_gpm: 100, h_ft: 200, fluid: 'crude', temp: 68, unit: 'F', rpm: 3500
     });
-    assert.ok(crudeStored.pick && crudeStored.pick.bhp > 0);
+    assert.strictEqual(retired.blocked, false);
+    assert.ok(Math.abs(retired.correction.sg - cold.correction.sg) < 1e-9);
+    assert.strictEqual(DeanRA.canonicalFluid('water80'), 'water');
+    assert.strictEqual(DeanRA.canonicalFluid('condensate'), 'water');
   }
   assert.ok(page.indexOf('<title>Dean Pump Selector</title>') > 0);
   assert.ok(page.indexOf('<h1>Dean Pump Selector</h1>') > 0);
@@ -648,9 +664,11 @@ function findSize(result, size) {
   assert.ok(Math.abs(dowtherm.result.correction.sg - 0.994) < 0.002);
   assert.ok(Math.abs(dowtherm.result.correction.nu - 14.79) < 0.05);
   assert.ok(dowtherm.hit.bhp > 0 && dowtherm.hit.motor_hp >= dowtherm.hit.bhp_max);
-  const oil = run({ q_gpm: 100, h_ft: 200, fluid: 'mineralOil100', temp: 40, unit: 'F', rpm: 3500, service: 'ra' });
-  assert.strictEqual(oil.blocked, true);
-  assert.ok(oil.message.indexOf('mineral oil') >= 0);
+  const retiredOil = run({ q_gpm: 100, h_ft: 200, fluid: 'mineralOil100', temp: 40, unit: 'F', rpm: 3500, service: 'ra' });
+  const water40 = run({ q_gpm: 100, h_ft: 200, fluid: 'water', temp: 40, unit: 'F', rpm: 3500, service: 'ra' });
+  assert.strictEqual(retiredOil.blocked, false);
+  assert.ok(Math.abs(retiredOil.correction.sg - water40.correction.sg) < 1e-9);
+  assert.ok(Math.abs(retiredOil.correction.visc - water40.correction.visc) < 1e-9);
   const coming = run({ q_gpm: 100, h_ft: 200, fluid: 'water', temp: 68, unit: 'F', rpm: 3500, frame: 'RA3246' });
   assert.strictEqual(coming.blocked, true);
   assert.ok(coming.message.indexOf('RA3246') >= 0);
@@ -768,48 +786,141 @@ function findSize(result, size) {
   assert.strictEqual(q.as_of, prices.taken);
 }
 
-console.log('dean-ra-select tests passed');
-
-// Fluids that gained a published temperature table. Each is refused outside its table and never extrapolated.
+// Verified fluid tables. Every menu fluid resolves inside its published range.
+// A retired id falls back to water. Viscosity between water points is log-linear.
 {
-  function run(fluid, temp, unit) {
-    return DeanRA.select(catalog, { q_gpm: 100, h_ft: 120, fluid: fluid, temp: temp, unit: unit, rpm: 3500, service: 'ra' });
-  }
-  const sea20 = run('seawater', 20, 'C');
-  assert.ok(Math.abs(sea20.correction.sg - 1.0249) < 1e-4);
-  assert.ok(Math.abs(sea20.correction.visc - 1.077) < 2e-3);
-  assert.strictEqual(run('seawater', 90, 'C').blocked, true);
-  assert.strictEqual(run('methanol', 100, 'F').blocked, false);
-  assert.strictEqual(run('methanol', 150, 'F').blocked, true);
-  assert.strictEqual(run('naoh', 150, 'F').blocked, false);
-  assert.strictEqual(run('naoh', 60, 'F').blocked, true);
-  assert.strictEqual(run('condensate', 60, 'C').blocked, false);
-  assert.strictEqual(run('condensate', 100, 'C').blocked, true);
-  // Fluids with no published second temperature still refuse any other temperature.
-  ['ethanol', 'hcl', 'sulfuric', 'sulfuric10', 'jetA', 'gasoline', 'diesel', 'crude', 'crudemed', 'fo6', 'isovg32', 'isovg68']
-    .forEach(function (id) {
-      const rec = DeanRA.fluids[id];
-      const other = rec.unit === 'C' ? rec.temp + 25 : rec.temp + 40;
-      assert.strictEqual(run(id, other, rec.unit).blocked, true, id);
+  function duty(fluid, temp) {
+    return DeanRA.correctDuty({
+      q_gpm: 1500, h_ft: 600, fluid: fluid, temp: temp, unit: 'F', npsha: 80
     });
-  // Liquid Ammonia: NIST saturated liquid, -33 to 50 C, and NIST vapor pressure for the boiling check.
-  const nh3 = DeanRA.fluids.ammonia;
-  assert.strictEqual(nh3.sg, 0.681);
-  assert.strictEqual(nh3.visc, 0.251);
-  assert.strictEqual(DeanRA.fluidCurves.ammonia.points[0][0], -27.4);
-  const open = run('ammonia', 20, 'C');
-  assert.strictEqual(open.blocked, true);
-  assert.ok(open.message.indexOf('boils near') > 0);
-  const pressed = DeanRA.select(catalog, { q_gpm: 200, h_ft: 150, fluid: 'ammonia', temp: 20, unit: 'C', psig: 150, rpm: 3500, service: 'ra' });
-  assert.strictEqual(pressed.blocked, false);
-  assert.ok(Math.abs(pressed.correction.sg - 0.6104) < 1e-4);
-  assert.ok(Math.abs(pressed.correction.visc - 0.1337) < 1e-3);
-  assert.ok(pressed.selections.length > 0);
-  const tooWarm = DeanRA.select(catalog, { q_gpm: 200, h_ft: 150, fluid: 'ammonia', temp: 60, unit: 'C', psig: 400, rpm: 3500, service: 'ra' });
-  assert.strictEqual(tooWarm.blocked, true);
-  assert.ok(tooWarm.message.indexOf('No property data') === 0);
-  // Labels match the stored values (checked against the page above); NaOH now carries the table value at 68 F.
-  assert.strictEqual(DeanRA.fluids.naoh.sg, 1.109);
-  assert.strictEqual(DeanRA.fluids.naoh.visc, 1.70);
-  console.log('fluid table tests passed');
+  }
+  function near(actual, expected, label) {
+    assert.ok(Math.abs(actual - expected) < 1e-6, label + ' ' + actual + ' vs ' + expected);
+  }
+  const menu = [
+    'therminol55', 'therminol66', 'therminolVP1', 'dowthermA', 'dowthermQ',
+    'syltherm800', 'xlt', 'marlothermSH', 'water', 'eg30', 'eg50', 'pg30', 'pg50'
+  ];
+  assert.strictEqual(DeanRA.fluidCurves.therminol55.points.length, 36);
+  assert.strictEqual(DeanRA.fluidCurves.therminol66.points.length, 39);
+  assert.strictEqual(DeanRA.fluidCurves.therminolVP1.points.length, 42);
+  assert.strictEqual(DeanRA.fluidCurves.dowthermA.points.length, 76);
+  assert.strictEqual(DeanRA.fluidCurves.dowthermQ.points.length, 67);
+  assert.strictEqual(DeanRA.fluidCurves.syltherm800.points.length, 43);
+  assert.strictEqual(DeanRA.fluidCurves.xlt.points.length, 36);
+  assert.strictEqual(DeanRA.fluidCurves.marlothermSH.points.length, 37);
+  assert.strictEqual(DeanRA.fluidCurves.therminol55.points[0][0], -18);
+  assert.strictEqual(DeanRA.fluidCurves.therminol55.points[0][2], 2010);
+  assert.ok(DeanRA.fluidCurves.eg50.source.indexOf('Table 15') > 0);
+  assert.ok(!DeanRA.fluidCurves.mineralOil100 && !DeanRA.fluidCurves.seawater && !DeanRA.fluidCurves.ammonia);
+  assert.ok(!DeanRA.fluids.crude && !DeanRA.fluids.naoh && !DeanRA.fluids.water80);
+
+  menu.forEach(function (id) {
+    let temps;
+    if (id === 'water') temps = [32, 68, 90, 190, 212, 400];
+    else {
+      const curve = DeanRA.fluidCurves[id];
+      temps = curve.points.map(function (p) { return p[0]; })
+        .filter(function (t) { return t <= curve.maxUseF + 1e-9; });
+      const tableHi = curve.points[curve.points.length - 1][0];
+      if (temps[temps.length - 1] < curve.maxUseF - 1e-9 && tableHi >= curve.maxUseF - 1e-9) {
+        temps.push(curve.maxUseF);
+      }
+    }
+    temps.forEach(function (temp) {
+      let props;
+      assert.doesNotThrow(function () { props = duty(id, temp); }, id + ' at ' + temp);
+      const missing = props && props.message && props.message.indexOf('No property data') >= 0;
+      assert.ok(!missing, id + ' at ' + temp + ' ' + (props && props.message));
+      if (!props.blocked) {
+        assert.ok(props.sg > 0 && (props.nu > 0 || props.visc > 0), id + ' at ' + temp);
+      }
+    });
+  });
+
+  const aCold = duty('dowthermA', 53.6);
+  near(aCold.sg, 1.065869, 'Dowtherm A 53.6 SG');
+  near(aCold.nu, 5.1789, 'Dowtherm A 53.6 cSt');
+  const a750 = duty('dowthermA', 750);
+  near(a750.sg, 0.681906, 'Dowtherm A 750 SG');
+  near(a750.nu, 0.1906, 'Dowtherm A 750 cSt');
+  assert.strictEqual(duty('dowthermA', 760).blocked, true);
+  assert.ok(duty('dowthermA', 50).message.indexOf('freezes') >= 0);
+
+  const q0 = duty('dowthermQ', 0);
+  near(q0.sg, 0.993946, 'Dowtherm Q 0 SG');
+  near(q0.nu, 14.7895, 'Dowtherm Q 0 cSt');
+  const q625 = duty('dowthermQ', 625);
+  near(q625.sg, 0.731403, 'Dowtherm Q 625 SG');
+  near(q625.nu, 0.23244909, 'Dowtherm Q 625 cSt');
+  assert.strictEqual(duty('dowthermQ', 630).blocked, true);
+  const qEnds = DeanRA.fluidCurves.dowthermQ.points;
+  near(qEnds[0][2], 28.8098, 'Dowtherm Q cold cSt');
+  near(qEnds[qEnds.length - 1][0], 630, 'Dowtherm Q last temp');
+
+  const s800 = duty('syltherm800', 400);
+  near(s800.sg, 0.770008, 'Syltherm 800 400 SG');
+  near(s800.nu, 1.3117, 'Syltherm 800 400 cSt');
+  near(DeanRA.fluidCurves.syltherm800.points[0][2], 51.4267, 'Syltherm 800 cold cSt');
+  assert.strictEqual(duty('syltherm800', 760).blocked, true);
+
+  const xlt = duty('xlt', -100);
+  assert.ok(!xlt.blocked && xlt.sg > 0.95 && xlt.sg < 0.97, 'Syltherm XLT -100 SG ' + xlt.sg);
+  near(DeanRA.fluidCurves.xlt.points[0][2], 91.9648, 'Syltherm XLT cold cSt');
+  const xlt500 = duty('xlt', 500);
+  assert.ok(!xlt500.blocked);
+  assert.ok(Math.abs(xlt500.sg - 0.6094225) < 1e-6, 'Syltherm XLT 500 SG ' + xlt500.sg);
+  assert.strictEqual(duty('xlt', 520).blocked, true);
+
+  const sh = duty('marlothermSH', 500);
+  near(sh.sg, 0.874, 'Marlotherm SH 500 SG');
+  near(sh.nu, 0.573, 'Marlotherm SH 500 cSt');
+  const shCold = duty('marlothermSH', 32);
+  near(shCold.sg, 1.055, 'Marlotherm SH 32 SG');
+  near(shCold.nu, 261, 'Marlotherm SH 32 cSt');
+  const sh620 = duty('marlothermSH', 620);
+  assert.ok(!sh620.blocked && sh620.sg > 0.818 && sh620.sg < 0.827, 'Marlotherm SH 620 SG ' + sh620.sg);
+  assert.strictEqual(duty('marlothermSH', 680).blocked, true);
+  assert.ok(DeanRA.fluidCurves.marlothermSH.source.indexOf('MT-10741') > 0);
+
+  const w32 = DeanRA.waterProperties(32);
+  near(w32.sg, 0.999792, 'water 32 SG');
+  near(w32.visc, 1.792, 'water 32 cP');
+  const w212 = DeanRA.waterProperties(212);
+  near(w212.sg, 0.958349, 'water 212 SG');
+  near(w212.visc, 0.2816, 'water 212 cP');
+  const w400 = DeanRA.waterProperties(400);
+  near(w400.sg, 0.859418, 'water 400 SG');
+  near(w400.visc, 0.1315, 'water 400 cP');
+  function logVisc(lo, hi, u) {
+    return Math.exp(Math.log(lo) + (Math.log(hi) - Math.log(lo)) * u);
+  }
+  const w90 = DeanRA.waterProperties(90);
+  near(w90.sg, 0.996255 + 0.8 * (0.994553 - 0.996255), 'water 90 SG');
+  near(w90.visc, logVisc(0.8364, 0.7437, 0.8), 'water 90 cP');
+  assert.ok(Math.abs(w90.visc - (0.8364 + 0.8 * (0.7437 - 0.8364))) > 5e-4, 'water 90 is not linear');
+  const w190 = DeanRA.waterProperties(190);
+  near(w190.sg, 0.969664 + 0.8 * (0.966038 - 0.969664), 'water 190 SG');
+  near(w190.visc, logVisc(0.3398, 0.3182, 0.8), 'water 190 cP');
+  const hotWater = duty('water', 190);
+  near(hotWater.sg, w190.sg, 'water duty 190 SG');
+  near(hotWater.visc, w190.visc, 'water duty 190 cP');
+
+  ['water60', 'water80', 'water100', 'water121', 'water150', 'water180', 'condensate', 'seawater',
+    'mineralOil100', 'mineralOil200', 'crude', 'crudemed', 'diesel', 'fo6', 'gasoline', 'jetA',
+    'isovg32', 'isovg68', 'hcl', 'sulfuric', 'sulfuric10', 'naoh', 'methanol', 'ethanol', 'ammonia']
+    .forEach(function (id) {
+      assert.strictEqual(DeanRA.canonicalFluid(id), 'water', id);
+      const retired = duty(id, 100);
+      const live = duty('water', 100);
+      assert.doesNotThrow(function () { duty(id, 100); });
+      assert.strictEqual(retired.blocked, live.blocked);
+      near(retired.sg, live.sg, id + ' SG');
+      near(retired.visc, live.visc, id + ' cP');
+    });
+  const custom = duty('custom', 100);
+  assert.strictEqual(custom.blocked, true);
+  assert.ok(custom.message.indexOf('No property data') >= 0);
 }
+
+console.log('dean-ra-select tests passed');
