@@ -136,19 +136,107 @@ function findSize(result, size) {
   });
 }
 
-// Rank is efficiency. A low percent of BEP is flagged. Outside 20-150% is omitted.
+function sizeKey(hit) {
+  return hit.curve.size.replace(/\s+/g, '');
+}
+
+// Rank is where the duty sits relative to BEP, not efficiency.
+// Preferred (70-120%) first, then allowable (50-70% and 120-130%), then the rest.
+// Inside a region, closer to 100% wins, and a gap left of BEP counts 1.5x.
+// Efficiency only breaks a tie. Outside 20-150% of BEP is omitted.
 {
-  const r = pick(200, 150);
-  assert.ok(r.selections.length >= 2);
-  assert.ok(r.pick.efficiency_pct >= r.selections[r.selections.length - 1].efficiency_pct - 2);
-  r.selections.forEach(function (hit) {
+  function duty(extra) {
+    return DeanRA.select(catalog, Object.assign({
+      q_gpm: 200, h_ft: 150, fluid: 'water', temp: 70, unit: 'F', rpm: 3500
+    }, extra));
+  }
+  const rwa = duty({ service: 'rwa' });
+  const ra = duty({ service: 'ra' });
+  assert.deepStrictEqual(rwa.selections.map(sizeKey), ['2x3x8.5', '1.5x3x8.5', '3x4x8.5']);
+  assert.deepStrictEqual(ra.selections.map(sizeKey), rwa.selections.map(sizeKey));
+  const bySize = {};
+  rwa.selections.forEach(function (hit) { bySize[sizeKey(hit)] = hit; });
+  assert.strictEqual(bySize['2x3x8.5'].bep_zone, 'preferred');
+  assert.ok(Math.abs(bySize['2x3x8.5'].pct_bep - 118.7) < 0.2);
+  assert.strictEqual(bySize['1.5x3x8.5'].bep_zone, 'high');
+  assert.ok(Math.abs(bySize['1.5x3x8.5'].pct_bep - 138.4) < 0.2);
+  assert.strictEqual(bySize['3x4x8.5'].bep_zone, 'low');
+  assert.ok(Math.abs(bySize['3x4x8.5'].pct_bep - 41.6) < 0.2);
+  // 0.6 efficiency points used to put the far-left size ahead of 138% of BEP.
+  assert.ok(bySize['3x4x8.5'].efficiency_pct - bySize['1.5x3x8.5'].efficiency_pct > 0.5);
+  assert.ok(bySize['3x4x8.5'].efficiency_pct - bySize['1.5x3x8.5'].efficiency_pct < 1);
+  rwa.selections.forEach(function (hit) {
     assert.ok(hit.pct_bep >= 20 && hit.pct_bep <= 150);
-    if (hit.pct_bep < 50) assert.strictEqual(hit.bep_zone, 'low');
-    if (hit.pct_bep >= 70 && hit.pct_bep <= 120) assert.strictEqual(hit.bep_zone, 'preferred');
   });
   assert.ok(DeanRA.CATALOG_LIMIT_NOTE.indexOf('10 in') >= 0);
   assert.ok(DeanRA.VISCOSITY_NOTE.indexOf('70 SSU') >= 0);
   assert.ok(DeanRA.SHARED_CURVE_NOTE.indexOf('RA and RWA') >= 0);
+  assert.ok(DeanRA.RANK_NOTE.indexOf('best efficiency') > 0);
+  assert.ok(DeanRA.RANK_NOTE.indexOf('ordered by efficiency') < 0);
+
+  // 100 gpm at 100 ft, Therminol 66 at 500 F, thermal-fluid service.
+  // 123% of BEP (allowable, just right of preferred) ranks ahead of 58% of BEP
+  // even though the low-flow size is much more efficient.
+  const oil = DeanRA.select(catalog, {
+    q_gpm: 100, h_ft: 100, fluid: 'therminol66', temp: 500, unit: 'F', rpm: 3500, service: 'ra'
+  });
+  assert.deepStrictEqual(oil.selections.map(sizeKey), ['1x1.5x6', '1x3x8.5', '1.5x3x6']);
+  assert.strictEqual(oil.selections[0].bep_zone, 'preferred');
+  assert.ok(Math.abs(oil.selections[0].pct_bep - 90.2) < 0.2);
+  assert.strictEqual(oil.selections[1].bep_zone, 'allowable');
+  assert.ok(oil.selections[1].pct_bep > 120 && oil.selections[1].pct_bep <= 130);
+  assert.strictEqual(oil.selections[2].bep_zone, 'allowable');
+  assert.ok(oil.selections[2].pct_bep < 70);
+  assert.ok(oil.selections[2].efficiency_pct > oil.selections[1].efficiency_pct + 10);
+
+  // 50 gpm at 60 ft, 50% ethylene glycol at 180 F, hot-water service.
+  // The allowable seat stays ahead of the far-left seat.
+  const glycol = DeanRA.select(catalog, {
+    q_gpm: 50, h_ft: 60, fluid: 'eg50', temp: 180, unit: 'F', rpm: 3500, service: 'rwa'
+  });
+  assert.deepStrictEqual(glycol.selections.map(sizeKey), ['1x1.5x6', '1.5x3x6']);
+  assert.strictEqual(glycol.selections[0].bep_zone, 'allowable');
+  assert.ok(Math.abs(glycol.selections[0].pct_bep - 57.1) < 0.2);
+  assert.strictEqual(glycol.selections[1].bep_zone, 'low');
+  assert.ok(glycol.selections[1].pct_bep < 50);
+
+  // The rule itself, apart from which sizes the catalog returns.
+  function seat(pct, eff, size) {
+    return { pct_bep: pct, efficiency_pct: eff, curve: { size: size, rpm: 3500, model: size } };
+  }
+  function ranks(list) {
+    return list.slice().sort(DeanRA.compareSelections).map(function (hit) { return hit.curve.size; });
+  }
+  assert.deepStrictEqual(ranks([
+    seat(41.6, 50.7, 'far-left'),
+    seat(138.4, 50.1, 'right'),
+    seat(118.7, 40, 'preferred')
+  ]), ['preferred', 'right', 'far-left']);
+  // Same step off BEP: slightly right beats slightly left, even at lower efficiency.
+  assert.deepStrictEqual(ranks([
+    seat(95, 70, 'left'),
+    seat(105, 40, 'right')
+  ]), ['right', 'left']);
+  // Inside preferred, closer to 100% beats a more efficient size farther left.
+  assert.deepStrictEqual(ranks([
+    seat(78.4, 56.5, 'efficient'),
+    seat(87.2, 49.4, 'closer')
+  ]), ['closer', 'efficient']);
+  // Equal percent of BEP: higher efficiency wins. A full tie follows size order.
+  assert.deepStrictEqual(ranks([
+    seat(100, 40, '2 x 3 x 8'),
+    seat(100, 55, '1 x 2 x 6')
+  ]), ['1 x 2 x 6', '2 x 3 x 8']);
+  assert.deepStrictEqual(ranks([
+    seat(100, 50, '2 x 3 x 8'),
+    seat(100, 50, '1 x 2 x 6')
+  ]), ['1 x 2 x 6', '2 x 3 x 8']);
+  // A preferred edge still beats the allowable side of that edge.
+  assert.ok(DeanRA.compareSelections(seat(70, 30, 'a'), seat(69.9, 80, 'b')) < 0);
+  assert.ok(DeanRA.compareSelections(seat(120, 30, 'a'), seat(120.1, 80, 'b')) < 0);
+  assert.ok(DeanRA.compareSelections(seat(50, 30, 'a'), seat(49.9, 80, 'b')) < 0);
+  assert.ok(DeanRA.compareSelections(seat(130, 30, 'a'), seat(130.1, 80, 'b')) < 0);
+  assert.ok(DeanRA.compareSelections(seat(100, 10, 'a'), seat(null, 90, 'b')) < 0);
 }
 
 // BHP carries specific gravity. NPSHr is absent when this speed was not tested, never a scaled number.
@@ -220,11 +308,18 @@ function findSize(result, size) {
   assert.ok(html.indexOf('All models') > 0);
 }
 
-// A chosen frame lists only that model's sizes, still ranked by efficiency.
+// A chosen frame lists only that model's sizes, in the same duty-position order.
+// At 100 gpm / 240 ft the closer preferred seat (87% of BEP) ranks ahead of
+// the more efficient 78% seat.
 {
   const all = pick(100, 240);
-  assert.strictEqual(all.pick.curve.size.replace(/\s+/g, ''), '1x1.5x8');
-  assert.strictEqual(DeanRA.powerFrame(all.pick.curve), 'RA2096');
+  assert.deepStrictEqual(all.selections.map(sizeKey), ['1x3x8.5', '1x1.5x8', '1.5x3x10', '1.5x3x8.5', '2x3x8.5', '2x3x10']);
+  assert.strictEqual(all.pick.curve.size.replace(/\s+/g, ''), '1x3x8.5');
+  assert.strictEqual(DeanRA.powerFrame(all.pick.curve), 'RA3146');
+  assert.ok(all.selections[0].pct_bep > all.selections[1].pct_bep);
+  assert.ok(all.selections[1].efficiency_pct > all.selections[0].efficiency_pct);
+  assert.strictEqual(all.selections[0].bep_zone, 'preferred');
+  assert.strictEqual(all.selections[1].bep_zone, 'preferred');
   const framed = DeanRA.select(catalog, { q_gpm: 100, h_ft: 240, fluid: 'water', rpm: 3500, frame: 'RA3146' });
   const expected = all.selections.filter(function (s) { return s.curve.frame === 'RA3146'; });
   assert.ok(expected.length > 1);
@@ -233,7 +328,7 @@ function findSize(result, size) {
     assert.strictEqual(hit.curve.frame, 'RA3146');
     assert.strictEqual(hit.curve.model, expected[i].curve.model);
   });
-  assert.ok(framed.selections[0].efficiency_pct + 0.5 >= framed.selections[framed.selections.length - 1].efficiency_pct);
+  assert.deepStrictEqual(framed.selections.map(sizeKey), ['1x3x8.5', '1.5x3x10', '1.5x3x8.5', '2x3x8.5', '2x3x10']);
   const same = DeanRA.select(catalog, { q_gpm: 100, h_ft: 240, fluid: 'water', rpm: 3500, frame: '' });
   assert.strictEqual(same.selections.length, all.selections.length);
   const miss = DeanRA.select(catalog, { q_gpm: 100, h_ft: 240, fluid: 'water', rpm: 3500, frame: 'RA3186' });
@@ -271,7 +366,9 @@ function findSize(result, size) {
   });
   const thermal = DeanRA.select(catalog, { q_gpm: 100, h_ft: 240, fluid: 'water', rpm: 3500, service: 'thermal' });
   assert.strictEqual(thermal.selections.length, ra.selections.length);
-  assert.strictEqual(thermal.pick.curve.frame, 'RA2096');
+  assert.strictEqual(thermal.pick.curve.frame, ra.pick.curve.frame);
+  assert.strictEqual(thermal.pick.curve.size, ra.pick.curve.size);
+  assert.strictEqual(thermal.pick.curve.frame, 'RA3146');
 }
 
 // Every line falls and bows down. A larger trim stays above a smaller one.
@@ -369,7 +466,8 @@ function findSize(result, size) {
   assert.strictEqual(trimLine.amount, 0);
   assert.strictEqual(trimmed.frame, '326T');
   const duty = pick(100, 240);
-  const shown = DeanRA.packageQuote(prices, duty.pick.curve, duty.pick.diameter_in, duty.pick.motor_hp, 3500);
+  const shownHit = findSize(duty, '1 x 1.5 x 8');
+  const shown = DeanRA.packageQuote(prices, shownHit.curve, shownHit.diameter_in, shownHit.motor_hp, 3500);
   assert.strictEqual(shown.frame, '254T');
   assert.ok(/Formed Steel/.test(shown.baseplate));
   assert.strictEqual(shown.coupling, 'Included with pump');
@@ -416,8 +514,9 @@ function findSize(result, size) {
     });
   }
   const hot = DeanRA.select(catalog, { q_gpm: 100, h_ft: 240, fluid: 'water', rpm: 3500, service: 'rwa' });
-  assert.strictEqual(hot.pick.curve.frame, 'RWA2096');
-  const hotQuote = DeanRA.packageQuote(prices, hot.pick.curve, hot.pick.diameter_in, hot.pick.motor_hp, 3500);
+  const hotHit = findSize(hot, '1 x 1.5 x 8');
+  assert.strictEqual(hotHit.curve.frame, 'RWA2096');
+  const hotQuote = DeanRA.packageQuote(prices, hotHit.curve, hotHit.diameter_in, hotHit.motor_hp, 3500);
   const hotPump = hotQuote.lines.find(function (line) { return line.name === 'Pump'; });
   const raPump = shown.lines.find(function (line) { return line.name === 'Pump'; });
   assert.strictEqual(hotPump.amount, productFor('RWA2096').sizes['1x1.5x8']);
