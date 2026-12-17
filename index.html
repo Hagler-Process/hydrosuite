@@ -180,6 +180,7 @@ details summary:focus-visible {
   border-radius: 4px;
   padding: 10px 12px;
   cursor: pointer;
+  white-space: normal;
 }
 .sel-card.has-store .sel-row { padding-bottom: 2px; }
 .sel-store {
@@ -196,7 +197,7 @@ details summary:focus-visible {
 .sel-size { font-size: 16px; font-weight: 600; }
 .sel-rpm { color: var(--muted); font-size: 14px; }
 .sel-trim, .sel-seat, .sel-perf, .sel-flag, .iq { margin: 6px 0 0; font-size: 14px; }
-.sel-set { margin: 4px 0 0; color: var(--muted); font-size: 13px; line-height: 1.35; }
+.sel-set { margin: 4px 0 0; color: var(--muted); font-size: 13px; line-height: 1.35; overflow-wrap: break-word; }
 .sel-facts {
   display: flex;
   flex-wrap: wrap;
@@ -1608,6 +1609,8 @@ function selectionPdfSpec(hit) {
     details: details,
     flag: flagLine(hit),
     correction: correction,
+    coldStart: hit.cold_start_line || '',
+    coldNotes: (hit.notes || []).filter(function (note) { return note.indexOf('Cold start') === 0; }),
     limitNote: corr && corr.nu > 13.1 ? SSU_LIMIT : '',
     reference: noteEl ? noteEl.textContent.trim() : DeanPdf.REFERENCE,
     freight: DeanPdf.FREIGHT,

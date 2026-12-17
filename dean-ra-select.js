@@ -636,8 +636,11 @@
   //                    HI 9.6.7 factors for the fluid. The printed end-of-line
   //                    power of the neighbouring lines is not used.
   //   2. Cold start    Viscous fluids also get bhp at rated flow with the
-  //                    start-up SG and viscosity. Cold runout never sizes the
-  //                    motor. It gets a note.
+  //                    start-up SG and viscosity, when that flow is on the trim.
+  //                    If cold viscosity puts rated flow past the curve, the
+  //                    basis is the highest bhp the trim can reach cold.
+  //                    Cold power past the chosen step gets a note. It does
+  //                    not raise the step by itself.
   //   3. Service factor 1.0. The 1.15 service factor is usage margin, not sizing.
   //   4. Step table    Smallest standard hp at or above the basis.
   //   B >= 40 at the operating temperature gives no selection (see correctDuty).
@@ -811,6 +814,27 @@
     }
     for (var i = 0; i <= POWER_SAMPLES; i++) point(lo + (hi - lo) * i / POWER_SAMPLES);
     if (qDuty >= lo && qDuty <= hi) point(qDuty);
+    point(hi);
+    return best;
+  }
+
+  /** Highest bhp on the whole trim, from qMin through qMax. qExtra is included
+      when it falls on that span. Same sample count as maxBrake. */
+  function maxBrakeFull(hit, qExtra, cq, ch, ceta, sg) {
+    var lo = hit.qMin;
+    var hi = hit.qMax;
+    if (!(hi >= lo)) return null;
+    var best = null;
+    function point(q) {
+      if (!(q >= lo - 1e-9) || !(q <= hi + 1e-9)) return;
+      var h = headOnTrim(hit, q);
+      var effWater = efficiencyAt(hit.curve, q, hit.diameter_in);
+      if (!(h > 0) || effWater == null) return;
+      var p = brakeHorsepower(q * cq, h * ch, effWater * ceta, sg);
+      if (p != null && (best == null || p > best.bhp)) best = { bhp: p, q: q * cq };
+    }
+    for (var i = 0; i <= POWER_SAMPLES; i++) point(lo + (hi - lo) * i / POWER_SAMPLES);
+    point(qExtra);
     point(hi);
     return best;
   }
@@ -1175,20 +1199,34 @@
 
   function coldPower(hit, qVis, hVis, nu, sg) {
     var hi = hiPreliminary(qVis, hVis, nu);
-    if (hi.range === 'high') return { range: 'high', B: hi.B };
+    if (hi.range === 'high') return { range: 'high', B: hi.B, capped: false };
     var cq = hi.CQ > 0 ? hi.CQ : 1;
     var ch = hi.CH > 0 ? hi.CH : 1;
     var ceta = hi.Ceta > 0 ? hi.Ceta : 1;
-    var made = headOnTrim(hit, hi.qWater);
-    var head = made > 0 ? made : hVis;
-    var effWater = efficiencyAt(hit.curve, hi.qWater, hit.diameter_in);
-    var eff = effWater == null ? null : effWater * ceta;
+    // Rated flow past the trim cannot be reached cold. Do not extrapolate, and
+    // do not substitute the hot duty head.
+    var capped = hi.qWater > hit.qMax;
+    var coldMax = maxBrakeFull(hit, hi.qWater, cq, ch, ceta, sg);
+    var endPoint = endBrake(hit, cq, ch, ceta, sg);
+    var end = endPoint;
+    if (coldMax && (end == null || coldMax.bhp > end)) end = coldMax.bhp;
+    var bhp = null;
+    if (capped) {
+      bhp = coldMax ? coldMax.bhp : null;
+    } else if (hi.qWater >= hit.qMin - 1e-9 && hi.qWater <= hit.qMax + 1e-9) {
+      var made = headOnTrim(hit, hi.qWater);
+      var effWater = efficiencyAt(hit.curve, hi.qWater, hit.diameter_in);
+      var eff = effWater == null ? null : effWater * ceta;
+      if (made > 0) bhp = brakeHorsepower(hi.qWater * cq, made * ch, eff, sg);
+    }
     return {
       range: hi.range,
-      bhp: brakeHorsepower(hi.qWater * cq, head * ch, eff, sg),
-      end: endBrake(hit, cq, ch, ceta, sg),
+      bhp: bhp,
+      end: end,
       endQ: hit.qMax * cq,
-      B: hi.B
+      B: hi.B,
+      capped: capped,
+      cappedQ: capped ? hit.qMax * cq : null
     };
   }
 
@@ -1237,10 +1275,12 @@
         } else {
           hit.bhp_cold = cold.bhp;
           hit.bhp_cold_end = cold.end;
+          hit.cold_capped = cold.capped === true;
+          hit.cold_limit_gpm = cold.capped ? cold.endQ : null;
           applyMotorRule(hit);
-          if (showCold) {
+          if (showCold && cold.bhp > 0) {
             hit.cold_start_line = coldStartText(hit, coldProps, cold);
-            // Cold runout never sizes the motor. It gets a note.
+            // Power past the chosen step gets a note. The step already covers cold.bhp.
             if (cold.end != null && hit.motor_hp != null && cold.end > hit.motor_hp + 1e-6) {
               hit.notes.push(coldRunoutText(hit, id, qVis, hVis, start.f, operating, cold));
             }
@@ -1489,7 +1529,10 @@
   function motorSetByText(hit) {
     if (!hit || !(hit.motor_hp > 0)) return '';
     if (hit.motor_basis === 'startup' && hit.bhp_cold > 0) {
-      return 'Set by: cold start (' + f1(hit.bhp_cold) + ' bhp at rated flow). Operating: ' +
+      var detail = hit.cold_capped
+        ? (f1(hit.bhp_cold) + ' bhp, flow limited to ' + Math.round(hit.cold_limit_gpm) + ' gpm')
+        : (f1(hit.bhp_cold) + ' bhp at rated flow');
+      return 'Set by: cold start (' + detail + '). Operating: ' +
         f1(hit.bhp) + ' bhp rated, ' + f1(hit.bhp_op_max) + ' bhp max.';
     }
     if (!(hit.bhp_op_max > 0)) return '';
@@ -1498,6 +1541,11 @@
 
   /** Cold-start row. Shown only when the start-up temperature differs from operating. */
   function coldStartText(hit, props, cold) {
+    if (cold && cold.capped) {
+      return 'Cold start at ' + degF(hit.startup_f) + ': viscosity limits flow to ' +
+        Math.round(cold.endQ) + ' gpm at ' + f1(cold.bhp) + ' bhp (SG ' +
+        props.sg.toFixed(3) + ', ' + f1(props.nu) + ' cSt) until the fluid warms up.';
+    }
     var text = 'Cold start at ' + degF(hit.startup_f) + ': ' + f1(cold.bhp) + ' bhp at rated flow (SG ' +
       props.sg.toFixed(3) + ', ' + f1(props.nu) + ' cSt).';
     if (cold.end != null) text += ' Runout would draw ' + f1(cold.end) + ' bhp.';
@@ -1518,6 +1566,13 @@
 
   function coldRunoutText(hit, id, qVis, hVis, startF, operatingF, cold) {
     var floor = coldRunoutFloorF(hit, id, qVis, hVis, startF, operatingF);
+    if (cold && cold.capped) {
+      return 'Cold start at ' + degF(startF) + ': viscosity limits flow to ' + Math.round(cold.endQ) +
+        ' gpm at ' + f1(cold.end) + ' bhp, above this ' + formatDutyNum(hit.motor_hp) +
+        ' hp motor. Warm the oil on bypass ' +
+        (floor != null ? 'until it is above ' + degF(floor) : 'first') +
+        ', or use a VFD. The motor is not sized for that cold flow.';
+    }
     return 'Cold start at ' + degF(startF) + ': at rated flow the pump draws ' + f1(cold.bhp) + ' bhp, inside this ' +
       formatDutyNum(hit.motor_hp) + ' hp motor. If the flow runs out to ' + Math.round(cold.endQ) + ' gpm it would draw ' +
       f1(cold.end) + ' bhp, above the motor. Keep the discharge throttled or warm the oil on bypass ' +
