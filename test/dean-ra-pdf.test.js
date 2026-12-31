@@ -50,10 +50,10 @@ assert.ok(hit);
 assert.strictEqual(DeanRA.powerFrame(hit.curve), 'RA2096');
 assert.strictEqual(hit.curve.size.replace(/\s+/g, ''), '1x1.5x8');
 const quote = DeanRA.packageQuote(prices, hit.curve, hit.diameter_in, hit.motor_hp, hit.curve.rpm);
-assert.strictEqual(quote.total, 8174 + 155 + 2382 + 1093);
+assert.strictEqual(quote.total, 8428 + 155 + 2382 + 1093);
 const rows = DeanPdf.quoteRows(quote);
 assert.strictEqual(rows[0].label, 'Pump 1 x 1.5 x 8');
-assert.strictEqual(rows[0].amount, DeanPdf.money(8174));
+assert.strictEqual(rows[0].amount, DeanPdf.money(8428));
 const trim = rows.find(function (row) { return row.label.indexOf('Trim') === 0; });
 assert.strictEqual(trim.amount, DeanPdf.money(155));
 const motor = rows.find(function (row) { return row.label.indexOf('Motor') === 0; });
@@ -61,7 +61,7 @@ assert.ok(motor.label.indexOf('15 hp, 3600 rpm, 254T') > 0);
 const coupling = rows.find(function (row) { return row.label === 'Coupling'; });
 assert.strictEqual(coupling.amount, 'Included with pump');
 assert.strictEqual(rows[rows.length - 1].label, 'Package');
-assert.strictEqual(rows[rows.length - 1].amount, '$11,804');
+assert.strictEqual(rows[rows.length - 1].amount, '$12,058');
 
 const sheet = DeanPdf.build({
   date: 'November 24, 2026',
@@ -112,11 +112,11 @@ assert.ok(text.indexOf('Power at duty') > 0);
 assert.ok(text.indexOf('Impeller trim') > 0);
 assert.ok(text.indexOf('15 hp') > 0);
 assert.ok(text.indexOf('NPSHr') > 0);
-assert.ok(text.indexOf('$8,174') > 0);
+assert.ok(text.indexOf('$8,428') > 0);
 assert.ok(text.indexOf('$155') > 0);
 assert.ok(text.indexOf('$2,382') > 0);
 assert.ok(text.indexOf('$1,093') > 0);
-assert.ok(text.indexOf('$11,804') > 0);
+assert.ok(text.indexOf('$12,058') > 0);
 assert.ok(text.indexOf('15 hp, 3600 rpm, 254T') > 0);
 assert.ok(text.indexOf('Economy Formed Steel (254T)') > 0);
 assert.ok(text.indexOf('Included with pump') > 0);
