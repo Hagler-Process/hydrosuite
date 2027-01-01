@@ -468,10 +468,10 @@ function sizeKey(hit) {
   quote.lines.forEach(function (line) { byName[line.name] = line; });
   assert.strictEqual(byName.Pump.amount, ra3146.sizes['3x4x8.5']);
   assert.strictEqual(byName.Trim, undefined);
-  assert.strictEqual(byName.Motor.amount, 7309);
-  assert.strictEqual(byName.Baseplate.amount, 1934);
-  assert.strictEqual(byName.Coupling.amount, 654);
-  assert.strictEqual(quote.total, 13102 + 7309 + 1934 + 654);
+  assert.strictEqual(byName.Motor.amount, 7394);
+  assert.strictEqual(byName.Baseplate.amount, 2070);
+  assert.strictEqual(byName.Coupling.amount, 699.77);
+  assert.strictEqual(quote.total, 13102 + 7394 + 2070 + 699.77);
   const ra3246 = prices.products.find(function (p) { return p.url.indexOf('dean-ra3246-pump') >= 0; });
   assert.strictEqual(ra3246.trim_adder_usd, 0);
   const wide = {
@@ -493,13 +493,13 @@ function sizeKey(hit) {
   var shownCoupling = shown.lines.find(function (line) { return line.name === 'Coupling'; });
   assert.strictEqual(shownCoupling.included, true);
   assert.strictEqual(shownCoupling.amount, 0);
-  assert.strictEqual(shown.total, 8428 + 155 + 2382 + 1093);
+  assert.strictEqual(shown.total, 8428 + 155 + 2409 + 1169);
   const only = DeanRA.select(catalog, { q_gpm: 100, h_ft: 240, fluid: 'water', rpm: 3500, frame: 'RA3146' });
   const priced = DeanRA.packageQuote(prices, only.pick.curve, only.pick.diameter_in, only.pick.motor_hp, 3500);
   assert.strictEqual(priced.frame, '254T');
   assert.ok(/Economy Steel 254T/.test(priced.baseplate));
   assert.ok(/254T/.test(priced.coupling));
-  assert.strictEqual(priced.total, 10960 + 155 + 2382 + 1513 + 501);
+  assert.strictEqual(priced.total, 10960 + 155 + 2409 + 1619 + 535.57);
   [duty.selections, only.selections].forEach(function (list) {
     assert.ok(list.length > 1);
     const seen = {};
