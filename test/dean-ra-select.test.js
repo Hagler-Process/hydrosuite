@@ -473,7 +473,7 @@ function sizeKey(hit) {
   assert.strictEqual(byName.Coupling.amount, 699.77);
   assert.strictEqual(quote.total, 13102 + 7394 + 2070 + 699.77);
   const ra3246 = prices.products.find(function (p) { return p.url.indexOf('dean-ra3246-pump') >= 0; });
-  assert.strictEqual(ra3246.trim_adder_usd, 0);
+  assert.strictEqual(ra3246.trim_adder_usd, 155);
   const wide = {
     frame: 'RA3246',
     size: '6 x 8 x 15.5',
@@ -482,8 +482,36 @@ function sizeKey(hit) {
   };
   const trimmed = DeanRA.packageQuote(prices, wide, 15, 50, 1750);
   const trimLine = trimmed.lines.find(function (line) { return line.name === 'Trim'; });
-  assert.strictEqual(trimLine.amount, 0);
+  assert.strictEqual(trimLine.amount, 155);
   assert.strictEqual(trimmed.frame, '326T');
+
+  // Full diameter is not a trim, so it adds $0. A smaller diameter is a trim.
+  function trimAmount(quote) {
+    const line = quote.lines.find(function (row) { return row.name === 'Trim'; });
+    return line ? line.amount : 0;
+  }
+  const full3246 = DeanRA.packageQuote(prices, wide, 15.5, 50, 1750);
+  assert.strictEqual(trimAmount(full3246), 0);
+  assert.ok(!full3246.lines.some(function (line) { return line.name === 'Trim'; }));
+  const ten = catalog.curves.find(function (c) {
+    return c.frame === 'RA3146' && c.rpm === 3500 && c.size.replace(/\s+/g, '') === '1.5x3x10';
+  });
+  assert.ok(ten);
+  assert.strictEqual(trimAmount(DeanRA.packageQuote(prices, ten, 10, 50, 3500)), 0);
+  assert.strictEqual(trimAmount(DeanRA.packageQuote(prices, ten, 8.5, 50, 3500)), 155);
+  const eightFive = catalog.curves.find(function (c) {
+    return c.frame === 'RA3146' && c.rpm === 3500 && c.size.replace(/\s+/g, '') === '1x3x8.5';
+  });
+  assert.ok(eightFive);
+  assert.strictEqual(trimAmount(DeanRA.packageQuote(prices, eightFive, 8.5, 50, 3500)), 0);
+  catalog.curves.forEach(function (curve) {
+    const fullDia = curve.impellers.reduce(function (max, imp) { return Math.max(max, imp.diameter_in); }, 0);
+    const fullQuote = DeanRA.packageQuote(prices, curve, fullDia, 15, curve.rpm);
+    assert.strictEqual(trimAmount(fullQuote), 0, curve.frame + ' ' + curve.size + ' full');
+    assert.ok(!fullQuote.lines.some(function (line) { return line.name === 'Trim'; }));
+    const smaller = Math.round((fullDia - 0.125) * 1000) / 1000;
+    assert.strictEqual(trimAmount(DeanRA.packageQuote(prices, curve, smaller, 15, curve.rpm)), 155, curve.frame + ' ' + curve.size + ' trim');
+  });
   const duty = pick(100, 240);
   const shownHit = findSize(duty, '1 x 1.5 x 8');
   const shown = DeanRA.packageQuote(prices, shownHit.curve, shownHit.diameter_in, shownHit.motor_hp, 3500);
